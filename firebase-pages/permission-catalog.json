@@ -184,6 +184,16 @@
     ]
   },
   {
+    "id": "hermes",
+    "label": "Hermes chat (private)",
+    "permissions": [
+      {
+        "key": "hermes.chat",
+        "label": "Chat with the personal Hermes agent"
+      }
+    ]
+  },
+  {
     "id": "settings",
     "label": "Settings and sync",
     "permissions": [

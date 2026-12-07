@@ -5,6 +5,7 @@ import {
   HeartPulse,
   Copy,
   LayoutDashboard,
+  MessageCircle,
   Network,
   Palette,
   Radar,
@@ -22,6 +23,7 @@ export type WorkspaceModule =
   | "meetings"
   | "followups"
   | "health"
+  | "hermes"
   | "canva"
   | "osint"
   | "settings"
@@ -47,6 +49,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
   { id: "more", label: "More", description: "Tools and workspace settings", icon: Settings2, primary: true },
   { id: "meetings", label: "Meeting journal", description: "Notes, recordings and insights", icon: CalendarDays, permission: "meetings.view" },
   { id: "followups", label: "Follow-ups", description: "Reconnect and track next steps", icon: LayoutDashboard, permission: "followups.view" },
+  { id: "hermes", label: "Hermes", description: "Private chat with your personal agent", icon: MessageCircle, permission: "hermes.chat" },
   { id: "health", label: "Health", description: "Private daily health log and trends", icon: HeartPulse, permission: "health.view" },
   { id: "duplicates", label: "Data quality", description: "Review duplicates and sync issues", icon: Copy, permission: "duplicates.view" },
   { id: "canva", label: "Canvases", description: "Visual relationship workspaces", icon: Palette, permission: "canvases.view" },

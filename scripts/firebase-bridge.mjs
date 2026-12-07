@@ -41,7 +41,7 @@ function documentId(value) {
   return value;
 }
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
@@ -202,6 +202,29 @@ async function generateHoliday(body, token, read, openai) {
   return { messages: ids.map((id, index) => ({ holiday_id: holiday.id, holiday_title: holiday.title, contact_id: id, contact_name: contacts[index].name, language, content: byId.get(id).trim(), model, status: "generated", sent_at: null })) };
 }
 
+/**
+ * Verify a Firebase ID token (Google sign-in, verified email) and load the caller's active
+ * Firestore member record and role permissions with the caller's own token.
+ * Throws HttpError 401/403. Shared by the bridge and the Hermes-hosted chat entrance.
+ */
+export async function authenticateFirebaseMember(authorization, { verifyToken, read = firestoreDocument }) {
+  const bearer = /^Bearer ([A-Za-z0-9._-]{100,8192})$/.exec(String(authorization || ""));
+  if (!bearer) throw new HttpError(401, "Sign in required.");
+  let identity;
+  try { identity = await verifyToken(bearer[1]); }
+  catch { throw new HttpError(401, "Sign in required."); }
+  if (!identity?.uid || identity.email_verified !== true || identity.firebase?.sign_in_provider !== "google.com" || typeof identity.email !== "string") throw new HttpError(401, "Sign in required.");
+  const email = identity.email.toLowerCase();
+  const member = await read("members", documentId(email), bearer[1]);
+  if (!member || member.active !== true || (member.email && member.email.toLowerCase() !== email) || typeof member.role_id !== "string") throw new HttpError(403, "Access denied.");
+  let permissions = ["*"];
+  if (member.role_id !== "owner") {
+    const role = await read("roles", documentId(member.role_id), bearer[1]);
+    permissions = Array.isArray(role?.permissions) ? role.permissions : [];
+  }
+  return { identity, member, permissions, token: bearer[1] };
+}
+
 export function createFirebaseBridge({ verifyToken, read = firestoreDocument, openai = openAiRequest, osintRoute = handleOsintRoute, confirmOsint = confirmFirebaseOsint, origins = allowedOrigins, consumeRateLimit, internalRoute } = {}) {
   const generationTimes = new Map();
   return createServer(async (request, response) => {
@@ -225,18 +248,7 @@ export function createFirebaseBridge({ verifyToken, read = firestoreDocument, op
     const bearer = /^Bearer ([A-Za-z0-9._-]{100,8192})$/.exec(String(request.headers.authorization || ""));
     if (!bearer) return send(response, 401, { error: "Sign in required." }, origin);
     try {
-      let identity;
-      try { identity = await verifyToken(bearer[1]); }
-      catch { throw new HttpError(401, "Sign in required."); }
-      if (!identity?.uid || identity.email_verified !== true || identity.firebase?.sign_in_provider !== "google.com" || typeof identity.email !== "string") throw new HttpError(401, "Sign in required.");
-      const email = identity.email.toLowerCase();
-      const member = await read("members", documentId(email), bearer[1]);
-      if (!member || member.active !== true || (member.email && member.email.toLowerCase() !== email) || typeof member.role_id !== "string") throw new HttpError(403, "Access denied.");
-      let permissions = ["*"];
-      if (member.role_id !== "owner") {
-        const role = await read("roles", documentId(member.role_id), bearer[1]);
-        permissions = Array.isArray(role?.permissions) ? role.permissions : [];
-      }
+      const { identity, permissions } = await authenticateFirebaseMember(request.headers.authorization, { verifyToken, read });
       const permitted = (name) => permissions.includes("*") || permissions.includes(name);
       const path = new URL(request.url, "http://localhost").pathname;
       const method = request.method;

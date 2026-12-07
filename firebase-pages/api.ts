@@ -9,7 +9,7 @@ import { deleteObject, getBlob, ref, uploadBytes } from "firebase/storage";
 import permissionModules from "./permission-catalog.json";
 import { overlay, queueDelete, queuePut, syncPending } from "./offline";
 import { isFirestoreQuotaExceeded } from "./quota.mjs";
-import { hermesOsintFetch, hermesRequest } from "./hermes-api";
+import { hermesChatFetch, hermesOsintFetch, hermesRequest } from "./hermes-api";
 import { deleteLocalRecording, deleteLocalRecordingsForMeeting, getLocalRecording, listLocalRecordings, saveLocalRecording } from "./recording-store";
 import { paginateTimeline, timelineEntries } from "../scripts/contact-timeline.mjs";
 
@@ -969,6 +969,7 @@ async function route(url: URL, options?: RequestInit): Promise<Response> {
     if (path === "/api/health" && method === "GET") return response(await healthView());
     if (path === "/api/health" && method === "POST") return response(await mutateHealth(parse(options)));
     if (path === "/api/osint" || path.startsWith("/api/osint/")) return hermesOsintFetch(path, options);
+    if (path.startsWith("/api/hermes-chat/")) return hermesChatFetch(path, options);
     return response({ error: "This feature is not yet available in the Firebase Pages app." }, 501);
   } catch (error) { return errorResponse(error); }
 }

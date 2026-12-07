@@ -178,6 +178,7 @@ __pycache__/
 !app/meeting-lists-model.ts
 !app/health-model.ts
 !app/health-module.tsx
+!app/hermes-chat-module.tsx
 !firebase-pages/calendar.test.mjs
 !firebase-pages/meeting-lists.test.mjs
 !firebase-pages/health.test.mjs
