@@ -77,8 +77,8 @@ export async function overlay<T extends { id: string }>(collection: string, rows
 }
 let syncInFlight: Promise<void> | null = null;
 const dependencyOrder = (item: Pending) => {
-  const create = { contacts: 0, meeting_lists: 10, meetings: 10, meeting_list_members: 20, meeting_recordings: 20 } as Record<string, number>;
-  const remove = { meeting_list_members: 0, meeting_recordings: 0, meeting_lists: 10, meetings: 10, contacts: 20 } as Record<string, number>;
+  const create = { contacts: 0, health_profiles: 0, meeting_lists: 10, meetings: 10, meeting_list_members: 20, meeting_recordings: 20, health_months: 20 } as Record<string, number>;
+  const remove = { meeting_list_members: 0, meeting_recordings: 0, health_months: 0, meeting_lists: 10, meetings: 10, contacts: 20, health_profiles: 20 } as Record<string, number>;
   return (item.op === "delete" ? remove : create)[item.collection] ?? 10;
 };
 async function runSyncPending() {

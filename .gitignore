@@ -130,6 +130,8 @@ next-env.d.ts
 !/docs/threat-notes/
 !/docs/threat-notes/appearance-and-timeline-redesign-2026-11-18.md
 !/docs/threat-notes/meeting-lists-2026-11-22.md
+!/docs/threat-notes/health-log-2026-12-07.md
+!/docs/threat-notes/openalex-api-key-2026-11-23.md
 !/package.json
 !/package-lock.json
 !/Dockerfile.cloudrun
@@ -174,6 +176,9 @@ __pycache__/
 !app/calendar-module.tsx
 !app/meeting-lists.tsx
 !app/meeting-lists-model.ts
+!app/health-model.ts
+!app/health-module.tsx
 !firebase-pages/calendar.test.mjs
 !firebase-pages/meeting-lists.test.mjs
+!firebase-pages/health.test.mjs
 !firebase-pages/storage.rules

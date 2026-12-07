@@ -1,6 +1,7 @@
 import { validDate, occurrenceId } from "../app/calendar-model";
 import { meetingListSchedule } from "../app/meeting-lists-model";
 import { validateKanban } from "../app/canvas-kanban";
+import { HEALTH_MAX_PROFILES, canonical, healthApiMonth, healthDayField, healthMonthId, healthProfileInput, isHealthDayField, isHealthProfileId, readHealthDay, sortHealthProfiles, validHealthDate, validateDay, validateProfile, type HealthProfile } from "../app/health-model";
 import { doc, getDoc, getDocs, collection, query, where, onSnapshot, runTransaction, setDoc, writeBatch } from "firebase/firestore";
 import { isTrustedDevice, requireFirebase, secureSignOut } from "./firebase";
 import { requireFirebaseStorage } from "./firebase";
@@ -272,6 +273,109 @@ async function mutateMeetingList(body: Json) {
     return { contact_id: contactId, updated: matches.length };
   }
   throw new Error("Unknown meeting-list action.");
+}
+// Private health log (B-104). One document per person per month; days are fields d01..d31.
+const healthKeys = (body: Json, keys: string[]) => {
+  if (Object.keys(body).some((key) => !keys.includes(key))) throw new Error("Health request contains unsupported fields.");
+};
+const healthProfiles = async () => sortHealthProfiles((await readRows("health_profiles")).flatMap((item) => {
+  try { return [validateProfile(healthProfileInput(item), item.id)]; } catch { return []; }
+}));
+async function healthView() {
+  const [profiles, months] = await Promise.all([healthProfiles(), readRows("health_months")]);
+  const ids = new Set(profiles.map((item) => item.id));
+  return { today: todayBaku(), profiles, months: months.flatMap((item) => {
+    try { const month = healthApiMonth(item); return ids.has(month.profile_id) && Object.keys(month.days).length ? [month] : []; } catch { return []; }
+  }) };
+}
+const healthMonthRecord = (prior: Json | null, id: string, profileId: string, month: string, field: string, entry: Json | null) => {
+  const next: Json = { id, profile_id: profileId, month };
+  for (const [key, value] of Object.entries(prior ?? {})) if (isHealthDayField(key)) next[key] = value;
+  if (entry) next[field] = entry; else delete next[field];
+  return Object.keys(next).some(isHealthDayField) ? next : null;
+};
+async function saveHealthDay(body: Json) {
+  healthKeys(body, ["type", "profile_id", "date", "entry", "expected"]);
+  const profileId = body.profile_id;
+  if (!isHealthProfileId(profileId) || !(await healthProfiles()).some((item) => item.id === profileId)) throw new Error("Choose a valid person.");
+  const date = body.date;
+  if (!validHealthDate(date) || date < "1990-01-01" || date > addDays(todayBaku(), 1)) throw new Error("Choose a day from 1990 to today.");
+  const expected = body.expected == null ? null : validateDay(body.expected);
+  const entry = body.entry == null ? null : validateDay(body.entry);
+  const month = date.slice(0, 7), id = healthMonthId(profileId, month), field = healthDayField(date);
+  const stale = () => new Error("This day changed on another device. Refresh and try again.");
+  if (navigator.onLine) {
+    const { db, auth } = requireFirebase();
+    const ref = doc(db, "health_months", id);
+    try {
+      const saved = await runTransaction(db, async (tx) => {
+        const snapshot = await tx.get(ref);
+        const prior = snapshot.exists() ? snapshot.data() : null;
+        if (canonical(readHealthDay(prior?.[field])) !== canonical(expected)) throw stale();
+        const next = healthMonthRecord(prior, id, profileId, month, field, entry);
+        if (!next) { if (snapshot.exists()) tx.delete(ref); return null; }
+        const record = { ...next, revision: Number(prior?.revision ?? 0) + 1, updated_at: new Date().toISOString(), updated_by: auth.currentUser?.uid ?? "" };
+        tx.set(ref, record);
+        return record;
+      });
+      if (saved) knownRevisions.set(cacheKey("health_months", id), Number(saved.revision)); else knownRevisions.delete(cacheKey("health_months", id));
+      return { month: saved ? healthApiMonth(saved) : null, id };
+    } catch (error) {
+      if (!networkFailure(error) && !(isFirestoreQuotaExceeded(error) && isTrustedDevice())) throw error;
+    }
+  }
+  // Offline (trusted devices only): queue the whole month; the outbox replays it with a revision check.
+  const prior = (await readRows("health_months")).find((item) => item.id === id) ?? null;
+  if (canonical(readHealthDay(prior?.[field])) !== canonical(expected)) throw stale();
+  const next = healthMonthRecord(prior, id, profileId, month, field, entry);
+  if (!next) {
+    if (prior) await queueDelete("health_months", id, knownRevisions.get(cacheKey("health_months", id)) ?? 0);
+    return { month: null, id, pending: true };
+  }
+  const local = await queuePut("health_months", { ...next, revision: Number(prior?.revision ?? 0) });
+  return { month: healthApiMonth(local), id, pending: true };
+}
+async function mutateHealth(body: Json) {
+  if (body.type === "save-day") return saveHealthDay(body);
+  if (body.type === "create-profile") {
+    healthKeys(body, ["type", "profile"]);
+    const value = healthProfileInput(body.profile);
+    if ("id" in value) throw new Error("Invalid health profile.");
+    const profiles = await healthProfiles();
+    if (profiles.length >= HEALTH_MAX_PROFILES) throw new Error(`You can track at most ${HEALTH_MAX_PROFILES} people.`);
+    const id = value.kind === "self" ? "self" : crypto.randomUUID();
+    if (profiles.some((item) => item.id === id)) throw new Error("Your own health log already exists. Refresh first.");
+    const profile = validateProfile({ ...value, created_on: todayBaku() }, id);
+    await put("health_profiles", { ...profile }, true);
+    return { profile };
+  }
+  if (body.type === "update-profile") {
+    healthKeys(body, ["type", "profile"]);
+    const value = healthProfileInput(body.profile);
+    const prior = typeof value.id === "string" ? (await readRows("health_profiles")).find((item) => item.id === value.id) : undefined;
+    if (!prior) throw new Error("Choose a valid person.");
+    if (value.kind !== prior.kind) throw new Error("A tracked person's type cannot change.");
+    const profile: HealthProfile = validateProfile({ ...value, created_on: prior.created_on }, prior.id);
+    await put("health_profiles", { ...profile, revision: prior.revision }, false);
+    return { profile };
+  }
+  if (body.type === "delete-profile") {
+    healthKeys(body, ["type", "id"]);
+    online();
+    const prior = (await healthProfiles()).find((item) => item.id === body.id);
+    if (!prior) throw new Error("Choose a valid person.");
+    if (prior.kind === "self") throw new Error("Your own health log cannot be deleted here.");
+    const { db } = requireFirebase();
+    const months = (await readAll("health_months")).filter((item) => item.profile_id === prior.id);
+    for (let start = 0; start < months.length; start += 400) {
+      const batch = writeBatch(db);
+      for (const item of months.slice(start, start + 400)) batch.delete(doc(db, "health_months", cleanId(item.id)));
+      await batch.commit();
+    }
+    await remove("health_profiles", prior.id);
+    return { id: prior.id, deleted: true };
+  }
+  throw new Error("Unknown health action.");
 }
 const refreshContacts = () => window.dispatchEvent(new Event("contactgraph:sync"));
 async function batchContacts(ids: string[], transform: (item: Item) => Item | null) {
@@ -862,6 +966,8 @@ async function route(url: URL, options?: RequestInit): Promise<Response> {
     }
     if (path === "/api/meeting-lists" && method === "GET") return response(await meetingListsView());
     if (path === "/api/meeting-lists" && method === "POST") return response(await mutateMeetingList(parse(options)));
+    if (path === "/api/health" && method === "GET") return response(await healthView());
+    if (path === "/api/health" && method === "POST") return response(await mutateHealth(parse(options)));
     if (path === "/api/osint" || path.startsWith("/api/osint/")) return hermesOsintFetch(path, options);
     return response({ error: "This feature is not yet available in the Firebase Pages app." }, 501);
   } catch (error) { return errorResponse(error); }

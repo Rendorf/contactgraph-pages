@@ -3,7 +3,7 @@
 import { MODULE_REGISTRY, type WorkspaceModule } from "./module-registry";
 import { useAuth } from "./auth-context";
 
-const MORE_IDS: WorkspaceModule[] = ["meetings", "followups", "duplicates", "canva", "osint", "account", "settings", "accounts"];
+const MORE_IDS: WorkspaceModule[] = ["meetings", "followups", "health", "duplicates", "canva", "osint", "account", "settings", "accounts"];
 
 export function MoreModule({ onSelect }: { onSelect: (module: WorkspaceModule) => void }) {
   const { can, offline } = useAuth();

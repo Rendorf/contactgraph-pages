@@ -4,7 +4,7 @@ import { normalizeSearch, searchRank } from "./search";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell, CalendarDays, Check, CheckSquare2, ChevronDown, ContactRound, Copy, Edit3, GitMerge, LayoutDashboard, Mail, MapPin, Menu, Network,
-  Phone, Plus, Search, Settings2, Tag, Trash2, UserRound, X, Radar,
+  Phone, Plus, Search, Settings2, Tag, Trash2, UserRound, X, Radar, HeartPulse,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ContactGraph } from "./contact-graph";
@@ -26,6 +26,7 @@ import { ContactFollowupReminders } from "./contact-followup-reminders";
 import { ContactTimeline } from "./contact-timeline";
 import { OfflineStatus } from "./offline-status";
 import { OsintModule } from "./osint-module";
+import { HealthModule } from "./health-module";
 import { useDesignPreview } from "./appearance";
 import { TodayModule } from "./today-module";
 import { MoreModule } from "./more-module";
@@ -46,7 +47,7 @@ type Module = WorkspaceModule;
 const MODULE_PERMISSIONS: Partial<Record<Module, string>> = {
   graph: "graph.view", holidays: "holidays.view", notifications: "drafts.view",
   duplicates: "duplicates.view", meetings: "meetings.view", followups: "followups.view",
-  canva: "canvases.view", osint: "osint.view", settings: "settings.manage", accounts: "users.manage",
+  canva: "canvases.view", osint: "osint.view", health: "health.view", settings: "settings.manage", accounts: "users.manage",
 };
 type SettingsSection = "settings" | "accounts" | "account";
 type BulkAction = "add-tag" | "remove-tag" | "delete";
@@ -529,6 +530,7 @@ function Navigation({ activeModule, contactCount, calendarCount, calendarError, 
     {can("followups.view") && <button className={activeModule === "followups" ? "active" : ""} onClick={() => onSelect("followups")}><LayoutDashboard /><span>Follow-ups</span>{followupCount > 0 && <small aria-label={`${followupCount} follow-ups due or overdue`}>{followupCount}</small>}</button>}
     {!offline && can("canvases.view") && <button className={activeModule === "canva" ? "active" : ""} onClick={() => onSelect("canva")}><LayoutDashboard /><span>Canva</span></button>}
     {!offline && can("osint.view") && <button className={activeModule === "osint" ? "active" : ""} onClick={() => onSelect("osint")}><Radar /><span>OSINT updates</span></button>}
+    {can("health.view") && <button className={activeModule === "health" ? "active" : ""} onClick={() => onSelect("health")}><HeartPulse /><span>Health</span></button>}
     <button className={["settings", "accounts", "account"].includes(activeModule) ? "active" : ""} onClick={() => onSelect(can("settings.manage") ? "settings" : can("users.manage") ? "accounts" : "account")}><Settings2 /><span>Settings</span></button>
   </nav>;
 }
@@ -900,7 +902,7 @@ export default function Home() {
     <div className="admin-main">
       <header className="admin-header">
         {!designPreview.enabled && <Button className="lg:hidden" variant="outline" size="icon" onClick={() => setNavigationOpen(true)} aria-label="Open navigation"><Menu /></Button>}
-        <div className="header-context"><span>{designPreview.enabled ? currentModule?.label ?? "ContactGraph" : visibleModule === "contacts" ? "Contacts" : visibleModule === "graph" ? "Graph view" : visibleModule === "calendar" ? "Calendar" : visibleModule === "duplicates" ? "Duplication and sync errors" : visibleModule === "meetings" ? "Meetings" : visibleModule === "followups" ? "Follow-ups" : visibleModule === "canva" ? "Canva" : visibleModule === "osint" ? "OSINT updates" : "Settings"}</span><small>{offline ? "Offline copy" : user?.display_name || "Private workspace"}</small></div>
+        <div className="header-context"><span>{designPreview.enabled ? currentModule?.label ?? "ContactGraph" : visibleModule === "contacts" ? "Contacts" : visibleModule === "graph" ? "Graph view" : visibleModule === "calendar" ? "Calendar" : visibleModule === "duplicates" ? "Duplication and sync errors" : visibleModule === "meetings" ? "Meetings" : visibleModule === "followups" ? "Follow-ups" : visibleModule === "canva" ? "Canva" : visibleModule === "osint" ? "OSINT updates" : visibleModule === "health" ? "Health" : "Settings"}</span><small>{offline ? "Offline copy" : user?.display_name || "Private workspace"}</small></div>
         {visibleModule === "contacts" && <div className="header-search"><Search /><Input value={query} onChange={(event) => { setQuery(event.target.value); setVisibleCount(80); }} placeholder="Search people, companies, tags…" aria-label="Search contacts" />{query && <button onClick={() => { setQuery(""); setVisibleCount(80); }} aria-label="Clear search"><X /></button>}</div>}
         <OfflineStatus /><Button className="header-signout" size="sm" variant="outline" onClick={() => void signOut()}>Sign out</Button><div className="header-avatar">{user?.display_name?.slice(0, 2).toUpperCase() || "VK"}</div>
       </header>
@@ -937,7 +939,7 @@ export default function Home() {
             {(contact.labels ?? []).length > 0 && <div className="contact-card-tags">{(contact.labels ?? []).slice(0, 4).map((label) => <button className="small-tag" key={label} onClick={() => toggleTag(label)}>{label}</button>)}{(contact.labels ?? []).length > 4 && <span className="small-tag">+{(contact.labels ?? []).length - 4}</span>}</div>}
           </article>; })}</div>{visibleCount < filteredContacts.length && <div className="mt-7 flex justify-center"><Button variant="outline" className="h-11 rounded-xl bg-white px-6" onClick={() => setVisibleCount((count) => count + 80)}>Show more</Button></div>}</>}
         </section>
-      </div> : visibleModule === "graph" ? <ContactGraph contacts={contacts} onSelectContact={openContactById} /> : visibleModule === "calendar" ? <CalendarModule contacts={contacts} data={calendarData} month={calendarMonth} onMonthChange={setCalendarMonth} onOpenContact={openContactById} onOpenSettings={() => setActiveModule(can("settings.manage") ? "settings" : "account")} /> : visibleModule === "duplicates" ? <DuplicatesModule contacts={contacts} onOpenContact={openContactById} onMerge={mergeDuplicatePair} onDelete={deleteDuplicateContacts} /> : visibleModule === "meetings" ? <MeetingsModule contacts={contacts} prefillContactId={meetingPrefill} onPrefillConsumed={() => setMeetingPrefill("")} /> : visibleModule === "followups" ? <FollowupsModule contacts={contacts} onOpenContact={openContactById} onAddMeetingNotes={openMeetingNotes} /> : visibleModule === "canva" ? <CanvaModule contacts={contacts} /> : visibleModule === "osint" ? <OsintModule contacts={contacts} onContactUpdated={(contact) => setContacts(current => current.map(item => item.id === contact.id ? contact as Contact : item))} /> : <SettingsArea section={visibleModule as SettingsSection} onSelect={setActiveModule} />}
+      </div> : visibleModule === "graph" ? <ContactGraph contacts={contacts} onSelectContact={openContactById} /> : visibleModule === "calendar" ? <CalendarModule contacts={contacts} data={calendarData} month={calendarMonth} onMonthChange={setCalendarMonth} onOpenContact={openContactById} onOpenSettings={() => setActiveModule(can("settings.manage") ? "settings" : "account")} /> : visibleModule === "duplicates" ? <DuplicatesModule contacts={contacts} onOpenContact={openContactById} onMerge={mergeDuplicatePair} onDelete={deleteDuplicateContacts} /> : visibleModule === "meetings" ? <MeetingsModule contacts={contacts} prefillContactId={meetingPrefill} onPrefillConsumed={() => setMeetingPrefill("")} /> : visibleModule === "followups" ? <FollowupsModule contacts={contacts} onOpenContact={openContactById} onAddMeetingNotes={openMeetingNotes} /> : visibleModule === "canva" ? <CanvaModule contacts={contacts} /> : visibleModule === "health" ? <HealthModule contacts={contacts} /> : visibleModule === "osint" ? <OsintModule contacts={contacts} onContactUpdated={(contact) => setContacts(current => current.map(item => item.id === contact.id ? contact as Contact : item))} /> : <SettingsArea section={visibleModule as SettingsSection} onSelect={setActiveModule} />}
     </div>
 
     {!designPreview.enabled && <Sheet open={navigationOpen} onOpenChange={setNavigationOpen}><SheetContent side="left" className="mobile-navigation-sheet w-[82vw] bg-[#172f3d] p-5 text-white sm:max-w-xs"><SheetHeader className="mb-7 px-0"><SheetTitle className="text-white">ContactGraph</SheetTitle><SheetDescription className="text-[#a9bbc4]">Choose a workspace module.</SheetDescription></SheetHeader><Navigation activeModule={visibleModule} contactCount={contacts.length} calendarCount={calendarCount} calendarError={Boolean(calendarData.error)} followupCount={followupCount} mobile onSelect={selectModule} /><Button className="mobile-signout" variant="outline" onClick={() => void signOut()}>Sign out</Button></SheetContent></Sheet>}

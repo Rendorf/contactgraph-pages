@@ -9,6 +9,7 @@ import { needsAttention, type CalendarContact, type CalendarEvent } from "./cale
 import type { Meeting } from "./meetings-module";
 import type { WorkspaceModule } from "./module-registry";
 import { MeetingListsToday } from "./meeting-lists";
+import { HealthTodayCard } from "./health-module";
 
 const displayDate = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 
@@ -66,6 +67,7 @@ export function TodayModule({ contacts, data, onOpenContact, onSelect, onAddMeet
       </section>
 
       <aside className="today-rail">
+        <HealthTodayCard onOpen={() => onSelect("health")} />
         {can("meetings.view") && <section className="today-card"><div className="today-section-heading"><div><p className="eyebrow">Journal</p><h2>Today’s meetings</h2></div><button type="button" onClick={() => onSelect("meetings")} aria-label="Open meeting journal"><ArrowRight /></button></div>
           {meetingsUnavailable ? <p className="today-muted">Meeting information is temporarily unavailable.</p> : todayMeetings.length ? todayMeetings.map((meeting) => <button type="button" className="today-meeting" key={meeting.id} onClick={() => onSelect("meetings")}><UsersRound /><span><strong>{(meeting.contact_ids ?? [meeting.contact_id]).map((id) => contactById.get(id)?.name ?? "Contact").join(", ")}</strong><small>{meeting.insights || "Meeting note"}</small></span></button>) : <p className="today-muted">No meetings logged for today.</p>}
         </section>}

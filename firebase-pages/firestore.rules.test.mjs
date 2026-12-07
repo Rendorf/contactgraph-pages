@@ -15,6 +15,8 @@ await env.withSecurityRulesDisabled(async (context) => {
   await db.doc("roles/tagger").set({ id: "tagger", name: "Tag editor", permissions: ["contacts.view", "tags.edit"] });
   await db.doc("members/followup-viewer@example.com").set({ id: "followup-viewer@example.com", email: "followup-viewer@example.com", role_id: "followup-viewer", active: true });
   await db.doc("roles/followup-viewer").set({ id: "followup-viewer", name: "Follow-up viewer", permissions: ["contacts.view", "followups.view"] });
+  await db.doc("members/health-viewer@example.com").set({ id: "health-viewer@example.com", email: "health-viewer@example.com", role_id: "health-viewer", active: true });
+  await db.doc("roles/health-viewer").set({ id: "health-viewer", name: "Health viewer", permissions: ["health.view"] });
   for (const role of ["merger", "merger-deleter"]) {
     await db.doc(`members/${role}@example.com`).set({ email: `${role}@example.com`, role_id: role, active: true });
     await db.doc(`roles/${role}`).set({ id: role, permissions: ["contacts.view", "contacts.merge", ...(role === "merger-deleter" ? ["contacts.delete"] : [])] });
@@ -268,4 +270,41 @@ test("connections need their own permission, a canonical pair and both contacts"
   batch.delete(second);
   await assertSucceeds(batch.commit());
   await assertSucceeds(ref.delete());
+});
+
+test("health log is private, validated, and merges days without rewriting others", async () => {
+  const healthViewer = google("health-viewer@example.com", "health-viewer-uid");
+  const profile = { id: "self", name: "Me", kind: "self", contact_id: null, habits: [{ id: "sport", label: "Sport", group: "good", target: null, weight: null }],
+    supplements: ["Omega-3"], medicines: [], symptoms: ["Cough"], created_on: "2026-12-07", revision: 1, updated_at: "2026-12-07T08:00:00Z", updated_by: "owner-uid" };
+  const day = (score) => ({ score, supplements: [], habits: ["sport"], symptoms: [], note: "", sleep: { total: 400, deep: null, rem: null, score: null }, temps: [], doses: [] });
+  const month = { id: "self_2026-12", profile_id: "self", month: "2026-12", d01: day(9), revision: 1, updated_at: "2026-12-07T08:00:00Z", updated_by: "owner-uid" };
+  await assertFails(owner.doc("health_months/self_2026-12").set(month));
+  await assertFails(assistant.doc("health_profiles/self").set({ ...profile, updated_by: "assistant-uid" }));
+  await assertFails(owner.doc("health_profiles/self").set({ ...profile, kind: "family" }));
+  await assertFails(owner.doc("health_profiles/self").set({ ...profile, diagnosis: "x" }));
+  await assertSucceeds(owner.doc("health_profiles/self").set(profile));
+  await assertFails(assistant.doc("health_profiles/self").get());
+  await assertFails(tagger.doc("health_months/self_2026-12").get());
+  await assertSucceeds(healthViewer.doc("health_profiles/self").get());
+  await assertFails(healthViewer.doc("health_months/self_2026-12").set({ ...month, updated_by: "health-viewer-uid" }));
+  await assertFails(owner.doc("health_months/self_2026-12").set({ ...month, diagnosis: "x" }));
+  await assertFails(owner.doc("health_months/self_2026-12").set({ ...month, d32: day(9) }));
+  await assertFails(owner.doc("health_months/other_2026-12").set({ ...month, id: "other_2026-12" }));
+  await assertFails(owner.doc("health_months/self_2026-02").set({ ...month, id: "self_2026-02", month: "2026-02", d30: day(9) }));
+  await assertSucceeds(owner.doc("health_months/self_2026-12").set(month));
+  await assertSucceeds(healthViewer.doc("health_months/self_2026-12").get());
+  await assertFails(owner.doc("health_months/self_2026-12").set({ ...month, d02: day(8), revision: 1 }));
+  await assertSucceeds(owner.doc("health_months/self_2026-12").set({ ...month, d02: day(8), revision: 2 }));
+  await assertFails(owner.doc("health_months/self_2026-12").set({ ...month, d02: day(8), profile_id: "other", revision: 3 }));
+  await assertFails(owner.doc("health_months/self_2026-12").set({ ...month, d02: day(8), revision: 3, updated_by: "someone-else" }));
+  await assertFails(owner.doc("health_profiles/self").delete());
+  await assertSucceeds(owner.doc("health_months/self_2026-12").delete());
+  // An offline outbox may write a whole month at once; it must stay within the rules' evaluation budget.
+  const full = { id: "self_2026-10", profile_id: "self", month: "2026-10", revision: 1, updated_at: "2026-12-07T08:00:00Z", updated_by: "owner-uid" };
+  for (let index = 1; index <= 31; index++) full[`d${String(index).padStart(2, "0")}`] = { ...day(9), temps: [{ time: "08:00", value: 37.9 }], doses: [{ time: "08:10", name: "Syrup" }], note: "Busy day" };
+  await assertSucceeds(owner.doc("health_months/self_2026-10").set(full));
+  await assertSucceeds(owner.doc("health_months/self_2026-10").set({ ...full, d15: day(6), revision: 2 }));
+  const changed = { ...full, revision: 3 };
+  for (let index = 1; index <= 31; index++) changed[`d${String(index).padStart(2, "0")}`] = day(5);
+  await assertSucceeds(owner.doc("health_months/self_2026-10").set(changed));
 });

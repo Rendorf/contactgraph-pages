@@ -23,6 +23,7 @@ import contactdb  # noqa: E402
 from calendar_states import list_states  # noqa: E402
 import contact_links  # noqa: E402
 import meeting_lists  # noqa: E402
+import health_log  # noqa: E402
 
 if not hasattr(contactdb, "validate_canvas_kanban"):
     raise RuntimeError("Update the ContactGraph server code before exporting or synchronizing Kanban boards.")
@@ -60,6 +61,7 @@ def export(database: Path, output: Path, osint_database: Path | None = None) -> 
                                   ensure_ascii=False, separators=(",", ":"))
             post["id"] = "hp-" + hashlib.sha256(identity.encode()).hexdigest()[:40]
         meeting_list_rows, meeting_member_rows = meeting_lists.list_records(connection)
+        health_profile_rows, health_month_rows = health_log.list_records(connection)
         data = {
             "contacts": list_contacts(connection),
             "holidays": list_holidays(connection),
@@ -72,6 +74,8 @@ def export(database: Path, output: Path, osint_database: Path | None = None) -> 
             "followup_settings": settings,
             "meeting_lists": meeting_list_rows,
             "meeting_list_members": meeting_member_rows,
+            "health_profiles": health_profile_rows,
+            "health_months": health_month_rows,
             "calendar_occurrence_states": list_states(connection),
             "contact_links": [{field: link[field] for field in contact_links.FIELDS} for link in contact_links.list_links(connection)],
             "roles": roles,

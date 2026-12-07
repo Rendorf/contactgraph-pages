@@ -170,6 +170,20 @@
     ]
   },
   {
+    "id": "health",
+    "label": "Health log (private)",
+    "permissions": [
+      {
+        "key": "health.view",
+        "label": "View the private health log"
+      },
+      {
+        "key": "health.manage",
+        "label": "Log days and edit the health log"
+      }
+    ]
+  },
+  {
     "id": "settings",
     "label": "Settings and sync",
     "permissions": [

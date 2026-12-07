@@ -13,6 +13,8 @@
     { "name": "followup_settings" },
     { "name": "meeting_lists", "optional": true },
     { "name": "meeting_list_members", "optional": true },
+    { "name": "health_profiles", "optional": true },
+    { "name": "health_months", "optional": true },
     { "name": "calendar_occurrence_states", "optional": true },
     { "name": "contact_links", "optional": true },
     { "name": "osint_settings" },
