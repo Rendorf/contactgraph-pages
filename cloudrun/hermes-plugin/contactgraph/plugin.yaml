@@ -1,0 +1,9 @@
+name: contactgraph
+version: "0.1.0"
+description: Owner-only ContactGraph Firestore tools for the Hermes personal profile
+provides_tools:
+  - contactgraph_read
+  - contactgraph_prepare
+python_dependencies:
+  - google-auth==2.63.3
+  - requests==2.34.2

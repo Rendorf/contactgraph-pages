@@ -1,5 +1,11 @@
 # ContactGraph managed OSINT backend
 
+## Hermes ContactGraph tools (B-106, not enabled)
+
+The image also contains a disabled `/internal/contactgraph-agent` route. It requires `CONTACTGRAPH_AGENT_SERVICE_ACCOUNT`, `CONTACTGRAPH_AGENT_OWNER_EMAIL`, `CONTACTGRAPH_AGENT_ALLOWED_CHATS`, and the existing `CONTACTGRAPH_INTERNAL_AUDIENCE`. The caller presents a Google ID token for that audience from a dedicated service identity. `CONTACTGRAPH_AGENT_ALLOWED_CHATS` is a comma-separated list such as `telegram:<owner-id>,web:cg_*`; do not put real IDs or credentials in this repository. The route checks the active Firestore Owner member and currently supports paginated reads of synced collections plus a limited set of validated writes. It is not yet web UI action parity and must remain disabled in production until B-106 is complete.
+
+The Hermes personal-profile plugin source is in `cloudrun/hermes-plugin/contactgraph/`. It needs a private service credential and `CONTACTGRAPH_AGENT_AUDIENCE` plus the Owner's Telegram user ID in its profile environment. Its model tools can read and prepare; the user-only `/cgapprove <operation_id>` command inspects the pending change and asks for an explicit choice before applying it. Verify the gateway's session metadata and command behavior on both Telegram and the embedded web chat before enabling. The existing authenticated scheduler tick cleans expired approval receipts.
+
 The production OSINT API runs on Cloud Run in `europe-west1` and stores state in the existing `contactgraph-vusal-2026` Firestore database (`eur3`). It does not require Hermes, DuckDB, SearXNG, or RSSHub.
 
 ## One-time bootstrap

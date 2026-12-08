@@ -39,6 +39,14 @@ test("unregistered, anonymous, and password identities cannot read private conta
   await assertFails(password.doc("contacts/person-1").get());
 });
 
+test("agent approval receipts are hidden even from browser Owners", async () => {
+  const path = "agent_operations/operation-1";
+  await assertFails(owner.doc(path).get());
+  await assertFails(owner.doc(path).set({ id: "operation-1", state: "done" }));
+  await assertFails(assistant.doc(path).get());
+  await assertFails(env.unauthenticatedContext().firestore().doc(path).get());
+});
+
 test("approved users can create a contact and unknown users cannot", async () => {
   const fresh = { id: "new-person", name: "New Person", emails: [], phones: [], labels: [], notes: "", birthday: "", sort_order: Date.now(), revision: 1, updated_at: "2026-11-02T00:00:00Z", updated_by: "assistant-uid" };
   await assertFails(env.unauthenticatedContext().firestore().doc("contacts/new-person").set(fresh));

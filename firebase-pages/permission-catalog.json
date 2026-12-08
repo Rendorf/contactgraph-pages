@@ -190,6 +190,10 @@
       {
         "key": "hermes.chat",
         "label": "Chat with the personal Hermes agent"
+      },
+      {
+        "key": "hermes.contactgraph",
+        "label": "Use ContactGraph records and actions through Hermes"
       }
     ]
   },

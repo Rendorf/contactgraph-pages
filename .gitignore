@@ -132,6 +132,7 @@ next-env.d.ts
 !/docs/threat-notes/meeting-lists-2026-11-22.md
 !/docs/threat-notes/health-log-2026-12-07.md
 !/docs/threat-notes/openalex-api-key-2026-11-23.md
+!/docs/threat-notes/contactgraph-agent-api-2026-12-08.md
 !/package.json
 !/package-lock.json
 !/Dockerfile.cloudrun
@@ -150,6 +151,8 @@ next-env.d.ts
 !/scripts/contact-timeline.mjs
 !/scripts/contact-timeline.test.mjs
 !/scripts/cloudrun-server.mjs
+!/scripts/contactgraph-agent-operations.mjs
+!/scripts/contactgraph-agent-operations.test.mjs
 !/scripts/celebration-address.mjs
 !/scripts/firebase-bridge.mjs
 !/scripts/firebase-bridge.test.mjs

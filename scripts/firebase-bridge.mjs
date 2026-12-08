@@ -45,12 +45,12 @@ export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-async function readBody(request) {
+async function readBody(request, limit = maxBodyBytes) {
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > maxBodyBytes) throw new HttpError(413, "Request is too large.");
+    if (size > limit) throw new HttpError(413, "Request is too large.");
     chunks.push(chunk);
   }
   let body;
