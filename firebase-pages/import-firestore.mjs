@@ -16,7 +16,9 @@ if (!args.input || input.startsWith(`${appRoot}${path.sep}`) || !fs.existsSync(i
 const data = JSON.parse(fs.readFileSync(input, "utf8"));
 // Shared with the three-way sync and the backup tool. photo_chunks are built below from photo files.
 const registry = JSON.parse(fs.readFileSync(new URL("./sync-collections.json", import.meta.url), "utf8"));
-const required = [...registry.synced.map((entry) => entry.name), ...registry.firestore_only.filter((name) => name !== "photo_chunks")];
+const ephemeral = new Set(registry.ephemeral ?? []);
+// photo_chunks are built from photo files below; ephemeral collections (approval receipts) are never migrated.
+const required = [...registry.synced.map((entry) => entry.name), ...registry.firestore_only.filter((name) => name !== "photo_chunks" && !ephemeral.has(name))];
 for (const entry of registry.synced) if (entry.optional) data[entry.name] ??= [];
 for (const key of required) if (!Array.isArray(data[key])) throw new Error(`Missing migration array: ${key}`);
 const ownerEmail = args["owner-email"]?.toLowerCase();

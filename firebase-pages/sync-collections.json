@@ -26,8 +26,10 @@
     { "name": "osint_provider_findings" }
   ],
   "firestore_only": ["roles", "members", "photo_chunks", "agent_operations"],
+  "ephemeral": ["agent_operations"],
   "notes": {
     "optional": "Added after older backups and baselines were written. Missing in an old backup or baseline means empty; missing in a live snapshot is an error.",
-    "firestore_only": "roles and members are independent per deployment by design; photo_chunks are reconciled separately against verified photo files; agent_operations holds short-lived private approval receipts."
+    "firestore_only": "roles and members are independent per deployment by design; photo_chunks are reconciled separately against verified photo files; agent_operations holds short-lived private approval receipts.",
+    "ephemeral": "Short-lived records (approval receipts) that are never migrated and are not required in a backup; missing means empty."
   }
 }

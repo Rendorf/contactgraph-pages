@@ -19,8 +19,8 @@ if (!passphrase || passphrase.length < 20) throw new Error("Set CONTACTGRAPH_BAC
 // and then deleted everywhere by the next sync.
 const registry = JSON.parse(fs.readFileSync(new URL("./sync-collections.json", import.meta.url), "utf8"));
 const collections = [...registry.synced.map((entry) => entry.name), ...registry.firestore_only];
-const optional = new Set(registry.synced.filter((entry) => entry.optional).map((entry) => entry.name));
-// Backups written before an optional collection existed simply lack it.
+const optional = new Set([...registry.synced.filter((entry) => entry.optional).map((entry) => entry.name), ...(registry.ephemeral ?? [])]);
+// Backups written before an optional or ephemeral collection existed simply lack it.
 const rowsOf = (payload, name) => payload.collections[name] ?? [];
 const aad = Buffer.from("ContactGraph Firestore backup v1");
 
