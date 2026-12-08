@@ -25,3 +25,9 @@ Backlog: B-104
 - A client holding `health.manage` could write a structurally valid month whose day contents are malformed. The app ignores such days, and the next three-way sync refuses the record with a validation error instead of copying it to DuckDB. Only roles the owner trusts with health data hold this permission.
 - Offline edits on a trusted device queue the whole month. If another device changed the same month meanwhile, the outbox reports a conflict for review rather than merging days automatically.
 - Deleting a family member's log in Firestore uses batched deletes, not one transaction. A connection failure can leave some months behind; they stay private and are removed by retrying.
+
+## Update 2026-12-08: linked habits, untimed doses, history import
+
+- A habit may count toward one other habit as a full or half day (`counts_toward`). The web model and `scripts/health_log.py` both validate it: the target must exist, links are one level deep, and the factor is above 0 and at most 1. A malformed link is refused before it reaches either store.
+- A dose may carry an empty time when the time was not recorded. A given time must still be a valid HH:MM.
+- The owner's earlier spreadsheet history was imported once through the three-way bridge, which writes one month per commit with an existence or update-time precondition. The import script, the spreadsheet copy and the generated plan stayed in a private scratch folder outside the repository and were deleted afterwards. Its report held counts only.

@@ -6,9 +6,9 @@ import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth } from "./auth-context";
 import {
-  FEVER, HEALTH_MAX_PROFILES, addDays, defaultProfile, entriesBetween, entriesFor, episodes, formatMinutes, habitShare, habitStreak,
-  isUnwell, maxTemp, ongoingEpisode, parseSleepText, percent, periodBuckets, periodRange, shortDate, sleepAfter, slugForHabit, targetStatus,
-  validateDay, weightedIndex, yearlyShares,
+  FEVER, HEALTH_MAX_PROFILES, addDays, defaultProfile, entriesBetween, entriesFor, entryYears, episodes, firstLogged, formatCount, formatMinutes, habitCounter, habitShare, habitStreak,
+  isUnwell, isYearPeriod, maxTemp, ongoingEpisode, parseSleepText, percent, periodBuckets, periodRange, shortDate, sleepAfter, slugForHabit, targetStatus,
+  validateDay, weightedIndex, yearlyScores, yearlyShares,
   type HealthDay, type HealthDose, type HealthGroup, type HealthHabit, type HealthKind, type HealthPeriod, type HealthProfile, type HealthTemp, type HealthView,
 } from "./health-model";
 
@@ -237,30 +237,32 @@ const scoreRamp = (score: number | null) => {
 const unwellRamp = (score: number | null) => `color-mix(in oklab, var(--status-urgent) ${score == null ? 45 : score <= 5 ? 100 : score <= 6 ? 70 : score <= 7 ? 45 : 25}%, var(--card))`;
 const HATCH = "repeating-linear-gradient(135deg, var(--border) 0 1.5px, transparent 1.5px 4px)";
 
-function Heatmap({ entries, from, today, kind, colorBy, habitLabel, showPrivate, privateIds, colorLabel }: {
-  entries: Map<string, HealthDay>; from: string; today: string; kind: HealthKind; colorBy: ColorBy;
-  habitLabel: (id: string) => string; showPrivate: boolean; privateIds: Set<string>; colorLabel: string;
+const noteLine = (note: string) => { const line = note.split("\n")[0].trim(); return line.length > 70 ? `${line.slice(0, 69)}…` : line; };
+
+function Heatmap({ entries, from, to, today, kind, colorBy, habitLabel, showPrivate, privateIds, colorLabel, has }: {
+  entries: Map<string, HealthDay>; from: string; to: string; today: string; kind: HealthKind; colorBy: ColorBy;
+  habitLabel: (id: string) => string; showPrivate: boolean; privateIds: Set<string>; colorLabel: string; has?: (entry: HealthDay, habitId: string) => boolean;
 }) {
   const months: string[] = [];
-  for (let month = from.slice(0, 7); month <= today.slice(0, 7);) {
+  for (let month = from.slice(0, 7); month <= to.slice(0, 7);) {
     months.push(month);
     const [year, number] = month.split("-").map(Number);
     month = number === 12 ? `${year + 1}-01` : `${year}-${pad(number + 1)}`;
   }
   const self = kind === "self";
   const marked = (entry: HealthDay) => colorBy === "fever" ? maxTemp(entry) >= FEVER : colorBy === "medicine" ? entry.doses.length > 0
-    : colorBy.startsWith("habit:") ? entry.habits.includes(colorBy.slice(6)) : false;
+    : colorBy.startsWith("habit:") ? (has ? has(entry, colorBy.slice(6)) : entry.habits.includes(colorBy.slice(6))) : false;
   return <>
     <div className="hl-heat" role="img" aria-label={`Calendar of days coloured by ${colorLabel}. Use the table for exact values.`}>
       {months.map((month) => <div className="hl-heat-row" key={month}>
         <span className="m">{MONTHS[Number(month.slice(5, 7)) - 1]}</span>
         {Array.from({ length: 31 }, (_, index) => {
           const date = `${month}-${pad(index + 1)}`;
-          if (new Date(`${date}T12:00:00Z`).toISOString().slice(0, 10) !== date || date > today) return <span key={index} className="c none" />;
+          if (new Date(`${date}T12:00:00Z`).toISOString().slice(0, 10) !== date || date > to || date < from) return <span key={index} className="c none" />;
           const entry = entries.get(date), isToday = date === today ? " today" : "";
           if (!entry) return self ? <span key={index} className={`c missing${isToday}`} {...tipProps("Not logged", longLabel(date))} />
             : <span key={index} className={`c${isToday}`} {...tipProps("Well", `${longLabel(date)} · no entry`)} />;
-          const detail = [...entry.habits.filter((id) => showPrivate || !privateIds.has(id)).map(habitLabel), ...entry.symptoms].join(", ");
+          const detail = [...entry.habits.filter((id) => showPrivate || !privateIds.has(id)).map(habitLabel), ...entry.symptoms, ...(entry.note ? [noteLine(entry.note)] : [])].join(", ");
           const unwell = isUnwell(entry, kind);
           let background: string, value: string;
           if (colorBy === "score") { background = scoreRamp(entry.score); value = `Wellbeing ${entry.score ?? "–"} / 10`; }
@@ -303,6 +305,7 @@ export function HealthModule({ contacts }: { contacts: Contact[] }) {
   const today = data?.today ?? "";
   const day = selectedDay && selectedDay <= today ? selectedDay : today;
   const entries = useMemo(() => profile && data ? entriesFor(data, profile.id) : new Map<string, HealthDay>(), [data, profile]);
+  const pastYears = useMemo(() => entryYears(entries).filter((year) => year < Number(today.slice(0, 4))), [entries, today]);
   const saved = entries.get(day) ?? null;
   const draftKey = profile ? `${profile.id}|${day}` : "";
   const draftEntry = drafts[draftKey];
@@ -384,8 +387,8 @@ export function HealthModule({ contacts }: { contacts: Contact[] }) {
     onDiscard={() => discard(draftKey)} onPrivate={() => setPrivateOpen((value) => !value)} onExtra={(name, open) => setExtraOpen((current) => ({ ...current, [name]: open }))}
     onLists={() => setSheet("lists")} />;
   else body = profile.kind === "self"
-    ? <SelfDashboard profile={profile} entries={entries} today={today} period={period} onPeriod={setPeriod} colorBy={colorBy || "score"} onColorBy={setColorBy} showPrivate={showPrivate} onPrivate={() => setShowPrivate((value) => !value)} onLog={() => setTab("log")} canManage={canManage} />
-    : <FamilyDashboard profile={profile} entries={entries} today={today} period={period} onPeriod={setPeriod} colorBy={colorBy || "unwell"} onColorBy={setColorBy} />;
+    ? <SelfDashboard profile={profile} entries={entries} today={today} period={period} years={pastYears} onPeriod={setPeriod} colorBy={colorBy || "score"} onColorBy={setColorBy} showPrivate={showPrivate} onPrivate={() => setShowPrivate((value) => !value)} onLog={() => setTab("log")} canManage={canManage} />
+    : <FamilyDashboard profile={profile} entries={entries} today={today} period={period} years={pastYears} onPeriod={setPeriod} colorBy={colorBy || "unwell"} onColorBy={setColorBy} />;
 
   return <section className="health-module" {...handlers}>
     {header}
@@ -525,8 +528,8 @@ function LogView({ profile, entries, today, day, draft, dirty, saved, scoreError
             {tempOpen && <div className="hl-collapse-body">{temperatureCard}</div>}
           </section>
         </> : <Card title="Medicine given" action={<button type="button" className="hl-link" onClick={onLists}><ListChecks /><span>Edit lists</span></button>}>
-          <ul className="hl-readings">{draft.doses.map((dose, index) => <li key={`${dose.time}-${dose.name}-${index}`}><span><b>{dose.name}</b> <span className="time">{dose.time}</span></span>
-            <button type="button" className="hl-remove" aria-label={`Remove ${dose.name} at ${dose.time}`} onClick={() => onEdit((current) => ({ ...current, doses: current.doses.filter((_, item) => item !== index) }))}><X /></button></li>)}</ul>
+          <ul className="hl-readings">{draft.doses.map((dose, index) => <li key={`${dose.time}-${dose.name}-${index}`}><span><b>{dose.name}</b> <span className="time">{dose.time || "time not recorded"}</span></span>
+            <button type="button" className="hl-remove" aria-label={dose.time ? `Remove ${dose.name} at ${dose.time}` : `Remove ${dose.name}`} onClick={() => onEdit((current) => ({ ...current, doses: current.doses.filter((_, item) => item !== index) }))}><X /></button></li>)}</ul>
           <p className="hl-group-label">Tap to log a dose now</p>
           <div className="hl-chips">{profile.medicines.map((name) => <button type="button" className="hl-chip" key={name} onClick={() => { const time = nowTime(); onEdit((current) => ({ ...current, doses: [...current.doses, { time, name }] })); toast(`${name} logged at ${time}`); }}><Plus />{name}</button>)}</div>
           {!profile.medicines.length && <p className="hl-hint">Add medicines with Edit lists.</p>}
@@ -567,9 +570,14 @@ function TemperatureEditor({ draft, onEdit }: { draft: Draft; onEdit: (change: (
 }
 
 /* ---------- Dashboards ---------- */
-function PeriodFilter({ period, onPeriod }: { period: HealthPeriod; onPeriod: (period: HealthPeriod) => void }) {
+function PeriodFilter({ period, years, onPeriod }: { period: HealthPeriod; years: number[]; onPeriod: (period: HealthPeriod) => void }) {
+  const earlier = period.startsWith("y") ? period.slice(1) : "";
   return <div className="hl-filter" role="group" aria-label="Period">{([["30", "30 days"], ["90", "90 days"], ["year", "This year"]] as const).map(([value, label]) =>
-    <button type="button" key={value} aria-pressed={period === value} onClick={() => onPeriod(value)}>{label}</button>)}</div>;
+    <button type="button" key={value} aria-pressed={period === value} onClick={() => onPeriod(value)}>{label}</button>)}
+    {years.length > 0 && <select className={classes("hl-year-pick", earlier && "active")} aria-label="Show an earlier year" value={earlier}
+      onChange={(event) => onPeriod(event.target.value ? `y${Number(event.target.value)}` : "year")}>
+      <option value="">Earlier year</option>{years.map((year) => <option key={year} value={year}>{year}</option>)}</select>}
+  </div>;
 }
 function ColorByFilter({ options, value, onChange }: { options: Array<[string, string]>; value: string; onChange: (value: string) => void }) {
   return <div className="hl-colorby" role="group" aria-label="Colour days by">{options.map(([option, label]) => <button type="button" key={option} aria-pressed={value === option} onClick={() => onChange(option)}>{label}</button>)}</div>;
@@ -587,8 +595,8 @@ function signedChange(value: number, digits: number, versus: string) {
 }
 const Footnote = () => <p className="hl-footnote">These figures describe your own log. They are not medical advice.</p>;
 
-function SelfDashboard({ profile, entries, today, period, onPeriod, colorBy, onColorBy, showPrivate, onPrivate, onLog, canManage }: {
-  profile: HealthProfile; entries: Map<string, HealthDay>; today: string; period: HealthPeriod; onPeriod: (period: HealthPeriod) => void;
+function SelfDashboard({ profile, entries, today, period, years: pastYears, onPeriod, colorBy, onColorBy, showPrivate, onPrivate, onLog, canManage }: {
+  profile: HealthProfile; entries: Map<string, HealthDay>; today: string; period: HealthPeriod; years: number[]; onPeriod: (period: HealthPeriod) => void;
   colorBy: string; onColorBy: (value: string) => void; showPrivate: boolean; onPrivate: () => void; onLog: () => void; canManage: boolean;
 }) {
   const range = periodRange(period, today), previous = periodRange(period, today, 1);
@@ -596,27 +604,36 @@ function SelfDashboard({ profile, entries, today, period, onPeriod, colorBy, onC
   const privateIds = new Set(profile.habits.filter((habit) => habit.group === "private").map((habit) => habit.id));
   const labelOf = (id: string) => profile.habits.find((habit) => habit.id === id)?.label ?? id;
   const visibleHabits = profile.habits.filter((habit) => habit.group !== "private");
-  if (!rows.length) return <><PeriodFilter period={period} onPeriod={onPeriod} /><div className="hl-card hl-empty"><span className="hl-mini-icon"><ChartColumn /></span><h3>No entries {range.label}</h3>
+  const counters = new Map(profile.habits.map((habit) => [habit.id, habitCounter(profile.habits, habit.id)]));
+  const has = (entry: HealthDay, habitId: string) => (counters.get(habitId)?.(entry) ?? 0) > 0;
+  /** "Includes Sip as ½ a day, Shot" for a habit that others count toward. */
+  const parts = (habit: HealthHabit) => profile.habits.filter((item) => item.counts_toward?.id === habit.id && (showPrivate || item.group !== "private"))
+    .map((item) => item.counts_toward!.factor === 1 ? item.label : `${item.label} as ${item.counts_toward!.factor === 0.5 ? "½" : item.counts_toward!.factor} a day`);
+  const filter = <PeriodFilter period={period} years={pastYears} onPeriod={onPeriod} />;
+  if (!rows.length) return <>{filter}<div className="hl-card hl-empty"><span className="hl-mini-icon"><ChartColumn /></span><h3>No entries {range.label}</h3>
     <p>Log a day and the dashboard fills in from there.</p>{canManage && <button type="button" className="hl-btn primary" onClick={onLog}>Log today</button>}</div></>;
 
   const scores = rows.flatMap((row) => row.entry.score == null ? [] : [row.entry.score]);
   const average = mean(scores);
   const previousAverage = mean(entriesBetween(entries, previous.from, previous.to).flatMap((row) => row.entry.score == null ? [] : [row.entry.score]));
-  const versus = period === "year" ? `vs ${previous.label}` : `vs the ${range.days} days before`;
+  const byYear = isYearPeriod(period);
+  const versus = byYear ? `vs ${previous.label}` : `vs the ${range.days} days before`;
   const unwellDays = rows.filter((row) => isUnwell(row.entry, "self")).length;
   const nights = rows.flatMap((row) => row.entry.sleep ? [row.entry.sleep] : []);
-  const usage = new Map(profile.habits.map((habit) => [habit.id, habitShare(rows, habit.id)]));
-  const targeted = profile.habits.filter((habit) => habit.target && (showPrivate || habit.group !== "private"));
+  const usage = new Map(profile.habits.map((habit) => [habit.id, habitShare(rows, habit.id, profile.habits)]));
+  // In an earlier year, a habit first logged later was not tracked yet: leave it out instead of showing 0%.
+  const trackedBy = (habit: HealthHabit) => range.to >= today || (firstLogged(entries, habit.id, profile.habits) ?? "9999") <= range.to;
+  const targeted = profile.habits.filter((habit) => habit.target && (showPrivate || habit.group !== "private") && trackedBy(habit));
   const keyHabit = visibleHabits.find((habit) => habit.target?.direction === "min") ?? visibleHabits.find((habit) => habit.target);
   const featured = [...visibleHabits].sort((a, b) => Number(Boolean(b.target)) - Number(Boolean(a.target)) || (usage.get(b.id)?.count ?? 0) - (usage.get(a.id)?.count ?? 0))
     .filter((habit) => (usage.get(habit.id)?.count ?? 0) > 0 || habit.target).slice(0, 4);
 
-  const buckets = periodBuckets(period, today), per = period === "year" ? "month" : "week";
+  const buckets = periodBuckets(period, today), per = byYear ? "month" : "week";
   const bucketLabels = buckets.map((bucket) => bucket.label), bucketLongs = buckets.map((bucket) => bucket.long);
   const bucketRows = buckets.map((bucket) => entriesBetween(entries, bucket.from, bucket.to));
-  const habitSeries = featured.map((habit) => ({ habit, values: bucketRows.map((list) => list.filter((row) => row.entry.habits.includes(habit.id)).length) }));
+  const habitSeries = featured.map((habit) => ({ habit, values: bucketRows.map((list) => habitShare(list, habit.id, profile.habits).count) }));
   const weighted = visibleHabits.filter((habit) => habit.weight !== null);
-  const indexValues = bucketRows.map((list) => weightedIndex(list, weighted));
+  const indexValues = bucketRows.map((list) => weightedIndex(list, weighted, profile.habits));
   const formula = weighted.map((habit, index) => `${index ? (habit.weight! < 0 ? " − " : " + ") : habit.weight! < 0 ? "−" : ""}${habit.label} × ${Math.abs(habit.weight!)}`).join("");
 
   let sleepValues: Array<number | null>, sleepLabels: string[], sleepLongs: string[];
@@ -636,20 +653,22 @@ function SelfDashboard({ profile, entries, today, period, onPeriod, colorBy, onC
     .sort((a, b) => b.count - a.count).slice(0, 7);
   const unwell = episodes(entries, range.from, range.to, "self");
   const firstDay = [...entries.keys()].sort()[0] ?? today;
-  const streaks = visibleHabits.filter((habit) => habit.group === "limit").map((habit) => ({ habit, ...habitStreak(entries, habit.id, firstDay, today) }))
+  const streaks = visibleHabits.filter((habit) => habit.group === "limit" && !habit.counts_toward).map((habit) => ({ habit, ...habitStreak(entries, habit.id, firstDay, today, profile.habits) }))
     .filter((item) => item.everLogged).sort((a, b) => b.days - a.days).slice(0, 6);
-  const yearly = visibleHabits.filter((habit) => habit.target).slice(0, 3).map((habit) => ({ habit, points: yearlyShares(entries, habit.id, today) }));
-  const years = [...new Set(yearly.flatMap((item) => item.points.map((point) => point.year)))].sort();
+  const yearly = profile.habits.filter((habit) => habit.target && (showPrivate || habit.group !== "private"))
+    .map((habit) => ({ habit, points: yearlyShares(entries, habit.id, today, profile.habits) })).filter((item) => item.points.length > 0);
+  const scoreYears = yearlyScores(entries, today);
+  const years = [...new Set([...scoreYears.map((point) => point.year), ...yearly.flatMap((item) => item.points.map((point) => point.year))])].sort();
   const colorOptions: Array<[string, string]> = [["score", "Wellbeing"], ["unwell", "Unwell"], ...featured.slice(0, 3).map((habit): [string, string] => [`habit:${habit.id}`, habit.label])];
   const activeColor = colorOptions.some(([value]) => value === colorBy) ? colorBy : "score";
   const heatRows: string[][] = [];
   for (let date = range.to; date >= range.from && heatRows.length < 400; date = addDays(date, -1)) {
     const entry = entries.get(date);
-    heatRows.push([dayLabel(date), entry ? String(entry.score ?? "–") : "not logged", entry ? entry.habits.filter((id) => showPrivate || !privateIds.has(id)).map(labelOf).join(", ") : ""]);
+    heatRows.push([dayLabel(date), entry ? String(entry.score ?? "–") : "not logged", entry ? entry.habits.filter((id) => showPrivate || !privateIds.has(id)).map(labelOf).join(", ") : "", entry ? noteLine(entry.note) : ""]);
   }
 
   return <>
-    <PeriodFilter period={period} onPeriod={onPeriod} />
+    {filter}
     <div className="hl-dash">
       <section className="hl-card hl-full"><div className="hl-hero"><div>
         <div className="hl-hero-value">{average == null ? "–" : average.toFixed(1)}<small> / 10</small></div>
@@ -668,27 +687,28 @@ function SelfDashboard({ profile, entries, today, period, onPeriod, colorBy, onC
           <div className="days">{item.days}<small> days</small></div></li>)}</ul>
       </Card>}
       <Card title="Targets" sub={`Share of logged days, ${range.label}`} table={targeted.length ? { head: ["Habit", "Days", "Share", "Target"], rows: targeted.map((habit) => {
-        const share = usage.get(habit.id)!; return [habit.label, `${share.count}/${share.total}`, percent(share.share), `${habit.target!.direction === "min" ? "≥" : "<"} ${percent(habit.target!.percent / 100)}`];
+        const share = usage.get(habit.id)!; return [habit.label, `${formatCount(share.count)}/${share.total}`, percent(share.share), `${habit.target!.direction === "min" ? "≥" : "<"} ${percent(habit.target!.percent / 100)}`];
       }) } : null}>
         {targeted.length ? <ul className="hl-meters">{targeted.map((habit) => {
           const share = usage.get(habit.id)!, goal = habit.target!.percent / 100, status = targetStatus(habit.target!, share.share);
           const scale = Math.max(goal * 2, share.share * 1.15, 0.02);
           const StatusIcon = status.status === "good" ? Check : status.status === "attention" && habit.target!.direction === "min" ? ArrowDown : TriangleAlert;
           return <li key={habit.id} className={`st-${status.status}`}><span className="hl-meter-name">{habit.label}{habit.group === "private" && <Lock className="hl-inline-icon" />}</span><span className="hl-meter-fig">{percent(share.share)}</span>
-            <span className="hl-meter-track" {...tipProps(`${share.count} of ${share.total} days · ${percent(share.share)}`, `${habit.label}, target ${habit.target!.direction === "min" ? "at least" : "under"} ${percent(goal)}`, true)}>
+            <span className="hl-meter-track" {...tipProps(`${formatCount(share.count)} of ${share.total} days · ${percent(share.share)}`, `${habit.label}, target ${habit.target!.direction === "min" ? "at least" : "under"} ${percent(goal)}`, true)}>
               <span className="hl-meter-fill" style={{ width: `${Math.min(100, (share.share / scale) * 100)}%` }} /><span className="hl-meter-target" style={{ left: `${(goal / scale) * 100}%` }} /></span>
-            <span className="hl-meter-status"><span className="hl-status"><StatusIcon />{status.label}</span><span>Target {habit.target!.direction === "min" ? "at least" : "under"} {percent(goal)} · {share.count} of {share.total} days</span></span></li>;
+            <span className="hl-meter-status"><span className="hl-status"><StatusIcon />{status.label}</span><span>Target {habit.target!.direction === "min" ? "at least" : "under"} {percent(goal)} · {formatCount(share.count)} of {share.total} days</span></span>
+            {parts(habit).length > 0 && <span className="hl-meter-parts">Includes {parts(habit).join(", ")}</span>}</li>;
         })}</ul> : <p className="hl-hint">Set a target on a habit with Edit lists, for example “Sport, at least 18% of days”.</p>}
         {privateIds.size > 0 && <button type="button" className="hl-private-toggle" aria-expanded={showPrivate} onClick={onPrivate}><span><Lock />{showPrivate ? "Hide private habits" : "Show private habits"}</span>{showPrivate ? <ChevronUp /> : <ChevronDown />}</button>}
         {showPrivate && <ul className="hl-meters">{profile.habits.filter((habit) => habit.group === "private" && !habit.target).map((habit) => { const share = usage.get(habit.id)!; return <li key={habit.id}>
-          <span className="hl-meter-name">{habit.label}</span><span className="hl-meter-fig">{percent(share.share)}</span><span className="hl-meter-status"><span>{share.count} of {share.total} days · no target</span></span></li>; })}</ul>}
+          <span className="hl-meter-name">{habit.label}</span><span className="hl-meter-fig">{percent(share.share)}</span><span className="hl-meter-status"><span>{formatCount(share.count)} of {share.total} days · no target</span></span></li>; })}</ul>}
       </Card>
-      <Card title="Day by day" sub="Each square is one day. Point at it for details." wide table={{ head: ["Day", "Wellbeing", "Habits"], rows: heatRows }}>
+      <Card title="Day by day" sub="Each square is one day. Point at it for details." wide table={{ head: ["Day", "Wellbeing", "Habits", "Note"], rows: heatRows }}>
         <ColorByFilter options={colorOptions} value={activeColor} onChange={onColorBy} />
-        <Heatmap entries={entries} from={range.from} today={today} kind="self" colorBy={activeColor} habitLabel={labelOf} showPrivate={showPrivate} privateIds={privateIds} colorLabel={colorOptions.find(([value]) => value === activeColor)?.[1] ?? "Wellbeing"} />
+        <Heatmap entries={entries} from={range.from} to={range.to} today={today} kind="self" colorBy={activeColor} habitLabel={labelOf} showPrivate={showPrivate} privateIds={privateIds} has={has} colorLabel={colorOptions.find(([value]) => value === activeColor)?.[1] ?? "Wellbeing"} />
       </Card>
-      {habitSeries.length > 0 && <Card title={`Habits by ${per}`} sub={`Days with each habit, per ${per}`} table={{ head: [per === "month" ? "Month" : "Week of", ...habitSeries.map((item) => item.habit.label)], rows: buckets.map((bucket, index) => [bucket.long, ...habitSeries.map((item) => String(item.values[index]))]) }}>
-        <div className="hl-mini-grid">{habitSeries.map((item) => <div className="hl-mini" key={item.habit.id}><h4>{item.habit.label}</h4><Columns values={item.values} labels={bucketLabels} longs={bucketLongs} unit=" days" /></div>)}</div>
+      {habitSeries.length > 0 && <Card title={`Habits by ${per}`} sub={`Days with each habit, per ${per}`} table={{ head: [per === "month" ? "Month" : "Week of", ...habitSeries.map((item) => item.habit.label)], rows: buckets.map((bucket, index) => [bucket.long, ...habitSeries.map((item) => formatCount(item.values[index]))]) }}>
+        <div className="hl-mini-grid">{habitSeries.map((item) => <div className="hl-mini" key={item.habit.id}><h4>{item.habit.label}</h4><Columns values={item.values} labels={bucketLabels} longs={bucketLongs} format={formatCount} unit=" days" /></div>)}</div>
       </Card>}
       {weighted.length > 0 && <Card title="Habit index" sub={`${formula}. Lower is better.`} table={{ head: [per === "month" ? "Month" : "Week of", "Index"], rows: buckets.map((bucket, index) => [bucket.long, indexValues[index] == null ? "–" : indexValues[index]!.toFixed(1)]) }}>
         <LineChart values={indexValues} labels={bucketLabels} longs={bucketLongs} zero format={(value) => value.toFixed(1)} />
@@ -700,7 +720,7 @@ function SelfDashboard({ profile, entries, today, period, onPeriod, colorBy, onC
         {nights.length ? <Columns values={sleepValues} labels={sleepLabels} longs={sleepLongs} width={320} height={110} format={(value) => `${value} h`} max={Math.max(9.5, ...sleepValues.filter((value): value is number => value != null))} reference={{ value: 7, label: "7 h" }} />
           : <p className="hl-hint">No sleep logged {range.label}.</p>}
         {insightHabits.length > 0 && nights.length > 0 && <ul className="hl-insights">{insightHabits.map((habit) => {
-          const result = sleepAfter(entries, range.from, range.to, habit.id);
+          const result = sleepAfter(entries, range.from, range.to, habit.id, profile.habits);
           return <li key={habit.id}><Sparkles />{result.difference == null ? <span>{habit.label}: not enough nights yet to compare sleep <small>({result.nights})</small></span>
             : result.difference === 0 ? <span>After {habit.label.toLocaleLowerCase()} days you sleep <b>about the same</b> as after other days <small>({plural(result.nights, "night")})</small></span>
             : <span>After {habit.label.toLocaleLowerCase()} days you sleep <b>{Math.abs(result.difference)} min {result.difference < 0 ? "less" : "more"}</b> than after other days <small>({plural(result.nights, "night")})</small></span>}</li>;
@@ -716,9 +736,13 @@ function SelfDashboard({ profile, entries, today, period, onPeriod, colorBy, onC
           <div><strong>{item.name}</strong><small>{shortDate(item.start)}{item.end !== item.start ? ` – ${shortDate(item.end)}` : ""}{item.days.some((row) => row.entry.score != null) ? ` · lowest ${Math.min(...item.days.flatMap((row) => row.entry.score == null ? [] : [row.entry.score]))} / 10` : ""}</small></div>
           <span className="len">{plural(item.days.length, "day")}</span></li>)}</ul> : <p className="hl-hint">No unwell days {range.label}.</p>}
       </Card>
-      {yearly.length > 0 && <Card title="Year by year" sub="Share of logged days in each year. Not affected by the period above." wide
-        table={years.length > 1 ? { head: ["Year", ...yearly.map((item) => item.habit.label)], rows: years.map((year) => [String(year), ...yearly.map((item) => { const point = item.points.find((value) => value.year === year); return point ? percent(point.share) : "–"; })]) } : null}>
-        {years.length > 1 ? <div className="hl-mini-grid">{yearly.map((item) => <div className="hl-mini" key={item.habit.id}><h4>{item.habit.label}</h4><p>Target {item.habit.target!.direction === "min" ? "at least" : "under"} {percent(item.habit.target!.percent / 100)}</p>
+      {(yearly.length > 0 || scoreYears.length > 1) && <Card title="Year by year" sub="Average wellbeing and the share of logged days with each habit, per year. Not affected by the period above." wide
+        table={years.length > 1 ? { head: ["Year", "Wellbeing", ...yearly.map((item) => item.habit.label)], rows: years.map((year) => [String(year), (() => { const point = scoreYears.find((value) => value.year === year); return point ? point.average.toFixed(1) : "–"; })(),
+          ...yearly.map((item) => { const point = item.points.find((value) => value.year === year); return point ? percent(point.share) : "–"; })]) } : null}>
+        {years.length > 1 ? <div className="hl-mini-grid">
+          {scoreYears.length > 1 && <div className="hl-mini"><h4>Wellbeing</h4><p>Average score out of 10</p>
+            <LineChart values={years.map((year) => scoreYears.find((point) => point.year === year)?.average ?? null)} labels={years.map((year) => `’${String(year).slice(2)}`)} longs={years.map(String)} width={160} height={80} format={(value) => value.toFixed(1)} /></div>}
+          {yearly.map((item) => <div className="hl-mini" key={item.habit.id}><h4>{item.habit.label}{item.habit.group === "private" && <Lock className="hl-inline-icon" />}</h4><p>Target {item.habit.target!.direction === "min" ? "at least" : "under"} {percent(item.habit.target!.percent / 100)}</p>
           <LineChart values={years.map((year) => item.points.find((point) => point.year === year)?.share ?? null)} labels={years.map((year) => `’${String(year).slice(2)}`)} longs={years.map(String)} width={160} height={80} format={percent} reference={{ value: item.habit.target!.percent / 100, label: "" }} /></div>)}</div>
           : <p className="hl-hint">Appears once your log covers more than one year.</p>}
       </Card>}
@@ -727,17 +751,19 @@ function SelfDashboard({ profile, entries, today, period, onPeriod, colorBy, onC
   </>;
 }
 
-function FamilyDashboard({ profile, entries, today, period, onPeriod, colorBy, onColorBy }: {
-  profile: HealthProfile; entries: Map<string, HealthDay>; today: string; period: HealthPeriod; onPeriod: (period: HealthPeriod) => void; colorBy: string; onColorBy: (value: string) => void;
+function FamilyDashboard({ profile, entries, today, period, years, onPeriod, colorBy, onColorBy }: {
+  profile: HealthProfile; entries: Map<string, HealthDay>; today: string; period: HealthPeriod; years: number[]; onPeriod: (period: HealthPeriod) => void; colorBy: string; onColorBy: (value: string) => void;
 }) {
   const range = periodRange(period, today), previous = periodRange(period, today, 1);
   const rows = entriesBetween(entries, range.from, range.to);
   const unwell = rows.filter((row) => isUnwell(row.entry, "family"));
-  const previousUnwell = period === "year" ? null : entriesBetween(entries, previous.from, previous.to).filter((row) => isUnwell(row.entry, "family")).length;
+  const byYear = isYearPeriod(period);
+  // A whole earlier year compares with the year before it; the current year is still running, so it does not.
+  const previousUnwell = period === "year" || (byYear && range.label === "this year") ? null : entriesBetween(entries, previous.from, previous.to).filter((row) => isUnwell(row.entry, "family")).length;
   const list = episodes(entries, range.from, range.to, "family");
   const hottest = rows.reduce<{ value: number; date: string } | null>((top, row) => { const value = maxTemp(row.entry); return value && (!top || value > top.value) ? { value, date: row.date } : top; }, null);
   const doses = rows.reduce((sum, row) => sum + row.entry.doses.length, 0);
-  const buckets = periodBuckets(period, today), per = period === "year" ? "month" : "week";
+  const buckets = periodBuckets(period, today), per = byYear ? "month" : "week";
   const medicines = [...new Set(rows.flatMap((row) => row.entry.doses.map((dose) => dose.name)))].map((name) => ({ name, count: rows.filter((row) => row.entry.doses.some((dose) => dose.name === name)).length }))
     .sort((a, b) => b.count - a.count).slice(0, 4);
   const medicineSeries = medicines.map((item) => ({ ...item, values: buckets.map((bucket) => entriesBetween(entries, bucket.from, bucket.to).filter((row) => row.entry.doses.some((dose) => dose.name === item.name)).length) }));
@@ -747,21 +773,21 @@ function FamilyDashboard({ profile, entries, today, period, onPeriod, colorBy, o
   const active = options.some(([value]) => value === colorBy) ? colorBy : "unwell";
   const delta = previousUnwell == null ? null : unwell.length - previousUnwell;
   return <>
-    <PeriodFilter period={period} onPeriod={onPeriod} />
+    <PeriodFilter period={period} years={years} onPeriod={onPeriod} />
     <div className="hl-dash">
       <section className="hl-card hl-full"><div className="hl-hero"><div>
         <div className="hl-hero-value">{unwell.length}<small> unwell {unwell.length === 1 ? "day" : "days"}</small></div>
         <p className="hl-hero-label">{profile.name}, {range.label} · {plural(list.length, "episode")}</p>
-        {delta != null && <Delta value={delta} better="down" text={signedChange(delta, 0, `vs the ${range.days} days before`)} />}
+        {delta != null && <Delta value={delta} better="down" text={signedChange(delta, 0, byYear ? `vs ${previous.label}` : `vs the ${range.days} days before`)} />}
       </div><div className="hl-hero-side"><b>{hottest ? `${hottest.value.toFixed(1)} °C` : "–"}</b><span>{hottest ? `highest, ${shortDate(hottest.date)}` : "no temperature"}</span></div></div></section>
       <div className="hl-kpis hl-full">
         <div className="hl-kpi"><span>Fever days</span><b>{rows.filter((row) => maxTemp(row.entry) >= FEVER).length}</b><small>{FEVER} °C or more</small></div>
         <div className="hl-kpi"><span>Medicine doses</span><b>{doses}</b><small>{range.label}</small></div>
         <div className="hl-kpi"><span>Well days</span><b>{range.days - unwell.length}</b><small>days with no entry count as well</small></div>
       </div>
-      <Card title="Day by day" sub="Days without an entry count as well." wide table={{ head: ["Day", "Wellbeing", "Symptoms", "Medicine"], rows: [...rows].reverse().map((row) => [dayLabel(row.date), String(row.entry.score ?? "–"), row.entry.symptoms.join(", "), row.entry.doses.map((dose) => `${dose.name} ${dose.time}`).join(", ")]) }}>
+      <Card title="Day by day" sub="Days without an entry count as well." wide table={{ head: ["Day", "Wellbeing", "Symptoms", "Medicine", "Note"], rows: [...rows].reverse().map((row) => [dayLabel(row.date), String(row.entry.score ?? "–"), row.entry.symptoms.join(", "), row.entry.doses.map((dose) => `${dose.name}${dose.time ? ` ${dose.time}` : ""}`).join(", "), noteLine(row.entry.note)]) }}>
         <ColorByFilter options={options} value={active} onChange={onColorBy} />
-        <Heatmap entries={entries} from={range.from} today={today} kind="family" colorBy={active} habitLabel={(id) => id} showPrivate={false} privateIds={new Set()} colorLabel={options.find(([value]) => value === active)?.[1] ?? "Unwell"} />
+        <Heatmap entries={entries} from={range.from} to={range.to} today={today} kind="family" colorBy={active} habitLabel={(id) => id} showPrivate={false} privateIds={new Set()} colorLabel={options.find(([value]) => value === active)?.[1] ?? "Unwell"} />
       </Card>
       <Card title="Episodes" sub="Back-to-back unwell days grouped together">
         {list.length ? <ul className="hl-episodes">{list.map((item) => {
@@ -839,7 +865,7 @@ function ListEditor({ label, values, onChange, max, placeholder }: { label: stri
 
 function ListsSheet({ profile, mutate, onClose, onDeleted }: { profile: HealthProfile; mutate: (payload: Record<string, unknown>) => Promise<SaveResult>; onClose: () => void; onDeleted: () => void }) {
   const [name, setName] = useState(profile.name);
-  const [habits, setHabits] = useState<HealthHabit[]>(profile.habits.map((habit) => ({ ...habit, target: habit.target ? { ...habit.target } : null })));
+  const [habits, setHabits] = useState<HealthHabit[]>(profile.habits.map((habit) => ({ ...habit, target: habit.target ? { ...habit.target } : null, ...(habit.counts_toward ? { counts_toward: { ...habit.counts_toward } } : {}) })));
   const [supplements, setSupplements] = useState(profile.supplements);
   const [medicines, setMedicines] = useState(profile.medicines);
   const [symptoms, setSymptoms] = useState(profile.symptoms);
@@ -863,18 +889,27 @@ function ListsSheet({ profile, mutate, onClose, onDeleted }: { profile: HealthPr
   return <HealthSheet title={self ? "Edit your lists" : `Edit ${profile.name}`} description="Changes apply to new entries. Past days keep what was logged." onClose={onClose}>
     <label className="hl-field"><span>Name</span><input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></label>
     {self && <fieldset className="hl-list-editor"><legend>Habits</legend>
-      <p className="hl-hint">A target turns into a meter on the dashboard. A weight adds the habit to the habit index (positive for habits to limit, negative for good ones).</p>
-      <ul className="hl-habit-rows">{habits.map((habit, index) => <li key={habit.id}>
+      <p className="hl-hint">A target turns into a meter on the dashboard. A weight adds the habit to the habit index (positive for habits to limit, negative for good ones). “Counts toward” also adds a habit’s days to another habit, for example a small drink as half a drinking day.</p>
+      <ul className="hl-habit-rows">{habits.map((habit, index) => { const isParent = habits.some((other) => other.counts_toward?.id === habit.id); const factor = habit.counts_toward?.factor ?? 1; return <li key={habit.id}>
         <input value={habit.label} maxLength={60} aria-label="Habit name" onChange={(event) => setHabit(index, { label: event.target.value })} />
-        <select value={habit.group} aria-label={`${habit.label} group`} onChange={(event) => setHabit(index, { group: event.target.value as HealthGroup })}>
+        <select className="hl-h-group" value={habit.group} aria-label={`${habit.label} group`} onChange={(event) => setHabit(index, { group: event.target.value as HealthGroup })}>
           <option value="good">Good for you</option><option value="limit">Keep within limits</option><option value="private">Private</option></select>
-        <select value={habit.target?.direction ?? ""} aria-label={`${habit.label} target`} onChange={(event) => setHabit(index, { target: event.target.value ? { direction: event.target.value as "min" | "max", percent: habit.target?.percent ?? 10 } : null })}>
+        <select className="hl-h-target" value={habit.target?.direction ?? ""} aria-label={`${habit.label} target`} onChange={(event) => setHabit(index, { target: event.target.value ? { direction: event.target.value as "min" | "max", percent: habit.target?.percent ?? 10 } : null })}>
           <option value="">No target</option><option value="min">At least</option><option value="max">Under</option></select>
-        {habit.target && <span className="hl-unit"><input inputMode="decimal" aria-label={`${habit.label} target percentage`} value={String(habit.target.percent)} onChange={(event) => { const value = Number(event.target.value.replace(",", ".")); if (Number.isFinite(value)) setHabit(index, { target: { ...habit.target!, percent: value } }); }} /><em>%</em></span>}
-        <span className="hl-unit"><input inputMode="decimal" placeholder="Weight" aria-label={`${habit.label} index weight`} value={habit.weight == null ? "" : String(habit.weight)}
+        {habit.target && <span className="hl-unit hl-h-pct"><input inputMode="decimal" aria-label={`${habit.label} target percentage`} value={String(habit.target.percent)} onChange={(event) => { const value = Number(event.target.value.replace(",", ".")); if (Number.isFinite(value)) setHabit(index, { target: { ...habit.target!, percent: value } }); }} /><em>%</em></span>}
+        <span className="hl-unit hl-h-weight"><input inputMode="decimal" placeholder="Weight" aria-label={`${habit.label} index weight`} value={habit.weight == null ? "" : String(habit.weight)}
           onChange={(event) => { const raw = event.target.value.replace(",", ".").replace("−", "-"); setHabit(index, { weight: raw === "" || raw === "-" ? null : Number.isFinite(Number(raw)) ? Number(raw) : habit.weight }); }} /></span>
-        <button type="button" className="hl-remove" aria-label={`Remove ${habit.label}`} onClick={() => setHabits((current) => current.filter((_, other) => other !== index))}><Trash2 /></button>
-      </li>)}</ul>
+        <button type="button" className="hl-remove" aria-label={`Remove ${habit.label}`} onClick={() => setHabits((current) => current.filter((_, other) => other !== index)
+          .map((other) => other.counts_toward?.id === habit.id ? { ...other, counts_toward: undefined } : other))}><Trash2 /></button>
+        <span className="hl-habit-link"><span>Counts toward</span>
+          <select value={habit.counts_toward?.id ?? ""} disabled={isParent} aria-label={`${habit.label} counts toward`}
+            onChange={(event) => setHabit(index, { counts_toward: event.target.value ? { id: event.target.value, factor } : undefined })}>
+            <option value="">{isParent ? "Other habits count toward this one" : "Nothing else"}</option>
+            {habits.filter((other) => other.id !== habit.id && !other.counts_toward && other.label.trim()).map((other) => <option key={other.id} value={other.id}>{other.label}</option>)}</select>
+          {habit.counts_toward && <select value={String(factor)} aria-label={`${habit.label} counts as`} onChange={(event) => setHabit(index, { counts_toward: { id: habit.counts_toward!.id, factor: Number(event.target.value) } })}>
+            <option value="1">as a full day</option><option value="0.5">as half a day</option>{factor !== 1 && factor !== 0.5 && <option value={String(factor)}>as {factor} of a day</option>}</select>}
+        </span>
+      </li>; })}</ul>
       <button type="button" className="hl-btn small secondary" disabled={habits.length >= 40} onClick={() => setHabits((current) => [...current, { id: slugForHabit(`habit ${current.length + 1}`, current.map((habit) => habit.id)), label: "", group: "good", target: null, weight: null }])}><Plus />Add habit</button>
     </fieldset>}
     <ListEditor label={self ? "Supplements and medicine" : "Supplements"} values={supplements} onChange={setSupplements} max={60} placeholder="For example Vitamin D 2500" />

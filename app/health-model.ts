@@ -8,7 +8,9 @@
 
 export type HealthGroup = "good" | "limit" | "private";
 export type HealthTarget = { direction: "min" | "max"; percent: number };
-export type HealthHabit = { id: string; label: string; group: HealthGroup; target: HealthTarget | null; weight: number | null };
+/** A habit that also counts toward another one, for a full day (1) or part of a day (for example 0.5). */
+export type HealthLink = { id: string; factor: number };
+export type HealthHabit = { id: string; label: string; group: HealthGroup; target: HealthTarget | null; weight: number | null; counts_toward?: HealthLink };
 export type HealthKind = "self" | "family";
 export type HealthProfile = {
   id: string; name: string; kind: HealthKind; contact_id: string | null;
@@ -17,6 +19,7 @@ export type HealthProfile = {
 };
 export type HealthSleep = { total: number; deep: number | null; rem: number | null; score: number | null };
 export type HealthTemp = { time: string; value: number };
+/** time is HH:MM, or "" when it was not recorded. */
 export type HealthDose = { time: string; name: string };
 export type HealthDay = {
   score: number | null; supplements: string[]; habits: string[]; symptoms: string[]; note: string;
@@ -24,7 +27,8 @@ export type HealthDay = {
 };
 export type HealthMonth = { id: string; profile_id: string; month: string; days: Record<string, HealthDay> };
 export type HealthView = { today: string; profiles: HealthProfile[]; months: HealthMonth[] };
-export type HealthPeriod = "30" | "90" | "year";
+/** "year" is the current year; "y2024" is one earlier calendar year. */
+export type HealthPeriod = "30" | "90" | "year" | `y${number}`;
 
 export const HEALTH_MAX_PROFILES = 12;
 export const HEALTH_DAY_FIELDS = ["score", "supplements", "habits", "symptoms", "note", "sleep", "temps", "doses"] as const;
@@ -119,7 +123,7 @@ export function validateDay(value: unknown): HealthDay {
     }),
     doses: doses.map((item) => {
       if (!isObject(item) || Object.keys(item).sort().join() !== "name,time") throw new Error("Each dose needs a time and a medicine.");
-      if (typeof item.time !== "string" || !TIME.test(item.time)) throw new Error("Enter the dose time as HH:MM.");
+      if (typeof item.time !== "string" || (item.time !== "" && !TIME.test(item.time))) throw new Error("Enter the dose time as HH:MM, or leave it empty.");
       return { time: item.time, name: text(item.name, "Medicine", 80) };
     }),
   };
@@ -132,8 +136,8 @@ export function validateHabits(value: unknown): HealthHabit[] {
   if (value == null) return [];
   if (!Array.isArray(value) || value.length > 40) throw new Error("Use at most 40 habits.");
   const seen = new Set<string>();
-  return value.map((item) => {
-    if (!isObject(item) || Object.keys(item).some((key) => !["id", "label", "group", "target", "weight"].includes(key))) throw new Error("Habit contains unsupported fields.");
+  const habits = value.map((item): HealthHabit => {
+    if (!isObject(item) || Object.keys(item).some((key) => !["id", "label", "group", "target", "weight", "counts_toward"].includes(key))) throw new Error("Habit contains unsupported fields.");
     if (typeof item.id !== "string" || !HABIT_ID.test(item.id) || seen.has(item.id)) throw new Error("Each habit needs a unique short ID.");
     seen.add(item.id);
     if (!["good", "limit", "private"].includes(String(item.group))) throw new Error("Choose a habit group.");
@@ -149,8 +153,23 @@ export function validateHabits(value: unknown): HealthHabit[] {
       if (!isNumber(item.weight) || item.weight < -10 || item.weight > 10) throw new Error("Set an index weight from −10 to 10.");
       weight = round(item.weight, 2);
     }
-    return { id: item.id, label: text(item.label, "Habit name", 60), group: item.group as HealthGroup, target, weight };
+    const habit: HealthHabit = { id: item.id, label: text(item.label, "Habit name", 60), group: item.group as HealthGroup, target, weight };
+    if (item.counts_toward != null) {
+      const link = item.counts_toward;
+      if (!isObject(link) || Object.keys(link).sort().join() !== "factor,id" || typeof link.id !== "string" || !HABIT_ID.test(link.id)) throw new Error(`Choose which habit “${habit.label}” counts toward.`);
+      if (!isNumber(link.factor) || link.factor <= 0 || link.factor > 1) throw new Error(`“${habit.label}” must count as a part of a day from 0.01 to 1.`);
+      habit.counts_toward = { id: link.id, factor: round(link.factor, 2) };
+    }
+    return habit;
   });
+  const byId = new Map(habits.map((habit) => [habit.id, habit]));
+  for (const habit of habits) {
+    if (!habit.counts_toward) continue;
+    const parent = byId.get(habit.counts_toward.id);
+    if (!parent || parent.id === habit.id) throw new Error(`“${habit.label}” counts toward a habit that is not on the list.`);
+    if (parent.counts_toward) throw new Error(`“${habit.label}” counts toward “${parent.label}”, which itself counts toward another habit. Link it to the main habit instead.`);
+  }
+  return habits;
 }
 
 export function validateProfile(value: unknown, id: string): HealthProfile {
@@ -276,11 +295,14 @@ export function ongoingEpisode(entries: Map<string, HealthDay>, day: string, kin
   return { start, day: daysBetween(start, day) + 1, name: episodeName(run, "Unwell") };
 }
 
+export const isYearPeriod = (period: HealthPeriod) => period === "year" || period.startsWith("y");
+const periodYear = (period: HealthPeriod, today: string) => period === "year" ? Number(today.slice(0, 4)) : Number(period.slice(1));
+
 export function periodRange(period: HealthPeriod, today: string, shift = 0) {
-  if (period === "year") {
-    const year = Number(today.slice(0, 4)) - shift;
-    const from = `${year}-01-01`, to = shift ? `${year}-12-31` : today;
-    return { from, to, days: daysBetween(from, to) + 1, label: shift ? String(year) : "this year" };
+  if (isYearPeriod(period)) {
+    const current = Number(today.slice(0, 4)), year = periodYear(period, today) - shift;
+    const from = `${year}-01-01`, to = year >= current ? today : `${year}-12-31`;
+    return { from, to, days: daysBetween(from, to) + 1, label: year >= current ? "this year" : String(year) };
   }
   const days = Number(period);
   const to = addDays(today, -shift * days);
@@ -291,12 +313,12 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const shortDate = (day: string) => `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
 
 export function periodBuckets(period: HealthPeriod, today: string) {
-  if (period === "year") {
-    const year = today.slice(0, 4);
-    return Array.from({ length: Number(today.slice(5, 7)) }, (_, index) => {
+  if (isYearPeriod(period)) {
+    const number = periodYear(period, today), year = String(number), current = number >= Number(today.slice(0, 4));
+    return Array.from({ length: current ? Number(today.slice(5, 7)) : 12 }, (_, index) => {
       const month = String(index + 1).padStart(2, "0");
       const from = `${year}-${month}-01`;
-      const last = addDays(index === 11 ? `${Number(year) + 1}-01-01` : `${year}-${String(index + 2).padStart(2, "0")}-01`, -1);
+      const last = addDays(index === 11 ? `${number + 1}-01-01` : `${year}-${String(index + 2).padStart(2, "0")}-01`, -1);
       return { from, to: last < today ? last : today, label: MONTHS[index], long: `${MONTHS[index]} ${year}` };
     });
   }
@@ -313,8 +335,27 @@ export function entriesBetween(entries: Map<string, HealthDay>, from: string, to
   return output;
 }
 
-export function habitShare(rows: Array<{ entry: HealthDay }>, habitId: string) {
-  const count = rows.filter((row) => row.entry.habits.includes(habitId)).length;
+/**
+ * How much one day counts for a habit: 1 when the habit itself is logged, otherwise the largest
+ * share of a habit that counts toward it (for example ½ for a small drink), otherwise 0.
+ */
+export function habitCounter(habits: HealthHabit[], habitId: string) {
+  const parts = habits.flatMap((habit) => habit.counts_toward?.id === habitId ? [{ id: habit.id, factor: habit.counts_toward.factor }] : []);
+  return (entry: HealthDay | null | undefined) => {
+    if (!entry) return 0;
+    if (entry.habits.includes(habitId)) return 1;
+    let best = 0;
+    for (const part of parts) if (part.factor > best && entry.habits.includes(part.id)) best = part.factor;
+    return best;
+  };
+}
+
+/** Day counts with ½-days shown as "33.5". */
+export const formatCount = (value: number) => Number.isInteger(value) ? String(value) : String(round(value, 1));
+
+export function habitShare(rows: Array<{ entry: HealthDay }>, habitId: string, habits: HealthHabit[] = []) {
+  const value = habitCounter(habits, habitId);
+  const count = round(rows.reduce((sum, row) => sum + value(row.entry), 0), 2);
   return { count, total: rows.length, share: rows.length ? count / rows.length : 0 };
 }
 
@@ -327,46 +368,80 @@ export function targetStatus(target: HealthTarget, share: number): { status: Tar
   return { status: "urgent", label: "Over limit" };
 }
 
-/** Days since each habit was last logged, with the longest gap in the window. Today counts once it is over. */
-export function habitStreak(entries: Map<string, HealthDay>, habitId: string, from: string, today: string) {
+/**
+ * Days since each habit was last logged, with the longest gap in the window. Today counts once it is over.
+ * Gaps before the habit was first logged are not records: it was not being tracked yet.
+ */
+export function habitStreak(entries: Map<string, HealthDay>, habitId: string, from: string, today: string, habits: HealthHabit[] = []) {
+  const value = habitCounter(habits, habitId);
   let last: string | null = null, best = 0, run = 0;
   for (let day = from; day <= today; day = addDays(day, 1)) {
-    if (entries.get(day)?.habits.includes(habitId)) { last = day; run = 0; }
-    else if (day < today) best = Math.max(best, ++run);
+    if (value(entries.get(day)) > 0) { last = day; run = 0; }
+    else if (day < today && last !== null) best = Math.max(best, ++run);
   }
   const start = last ? addDays(last, 1) : from;
   return { start, days: Math.max(0, daysBetween(start, today)), best, everLogged: last !== null };
 }
 
-export function weightedIndex(rows: Array<{ entry: HealthDay }>, habits: HealthHabit[]) {
+/** Σ weight × days, where linked habits add their part of a day (as in the spreadsheet's coefficient). */
+export function weightedIndex(rows: Array<{ entry: HealthDay }>, habits: HealthHabit[], all: HealthHabit[] = habits) {
   const weighted = habits.filter((item) => item.weight !== null);
   if (!rows.length || !weighted.length) return null;
-  return round(weighted.reduce((sum, item) => sum + item.weight! * rows.filter((row) => row.entry.habits.includes(item.id)).length, 0), 1);
+  return round(weighted.reduce((sum, item) => { const value = habitCounter(all, item.id); return sum + item.weight! * rows.reduce((total, row) => total + value(row.entry), 0); }, 0), 1);
 }
 
 /** Average sleep after days with a habit versus after other logged days. */
-export function sleepAfter(entries: Map<string, HealthDay>, from: string, to: string, habitId: string) {
+export function sleepAfter(entries: Map<string, HealthDay>, from: string, to: string, habitId: string, habits: HealthHabit[] = []) {
+  const value = habitCounter(habits, habitId);
   const after: number[] = [], other: number[] = [];
   for (let day = from; day <= to; day = addDays(day, 1)) {
     const sleep = entries.get(day)?.sleep, previous = entries.get(addDays(day, -1));
     if (!sleep || !previous) continue;
-    (previous.habits.includes(habitId) ? after : other).push(sleep.total);
+    (value(previous) > 0 ? after : other).push(sleep.total);
   }
   const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
   return { nights: after.length, difference: after.length >= 3 && other.length >= 3 ? Math.round(mean(after) - mean(other)) : null };
 }
 
-export function yearlyShares(entries: Map<string, HealthDay>, habitId: string, today: string) {
-  const years = new Map<number, { count: number; total: number }>();
+/** The first day a habit (or a habit that counts toward it) was logged, or null. */
+export function firstLogged(entries: Map<string, HealthDay>, habitId: string, habits: HealthHabit[] = []) {
+  const value = habitCounter(habits, habitId);
+  let first: string | null = null;
+  for (const [day, entry] of entries) if ((first === null || day < first) && value(entry) > 0) first = day;
+  return first;
+}
+
+/**
+ * Share of logged days with a habit in each year, from the year it was first logged. Years before
+ * that, and years of notes without any habits, say nothing about it and are left out rather than shown as 0%.
+ */
+export function yearlyShares(entries: Map<string, HealthDay>, habitId: string, today: string, habits: HealthHabit[] = []) {
+  const value = habitCounter(habits, habitId);
+  const years = new Map<number, { count: number; total: number; tracked: boolean }>();
   for (const [day, entry] of entries) {
     if (day > today) continue;
     const year = Number(day.slice(0, 4));
-    const item = years.get(year) ?? { count: 0, total: 0 };
-    item.total++; if (entry.habits.includes(habitId)) item.count++;
+    const item = years.get(year) ?? { count: 0, total: 0, tracked: false };
+    item.total++; item.count += value(entry); if (entry.habits.length) item.tracked = true;
     years.set(year, item);
   }
-  return [...years.entries()].sort(([a], [b]) => a - b).map(([year, item]) => ({ year, share: item.count / item.total, total: item.total }));
+  const first = [...years.entries()].filter(([, item]) => item.count > 0).reduce((low, [year]) => Math.min(low, year), Infinity);
+  return [...years.entries()].filter(([year, item]) => item.tracked && year >= first).sort(([a], [b]) => a - b).map(([year, item]) => ({ year, share: item.count / item.total, total: item.total }));
 }
+
+/** Average wellbeing score in each year that has at least one score. */
+export function yearlyScores(entries: Map<string, HealthDay>, today: string) {
+  const years = new Map<number, { sum: number; count: number }>();
+  for (const [day, entry] of entries) {
+    if (day > today || entry.score == null) continue;
+    const year = Number(day.slice(0, 4)), item = years.get(year) ?? { sum: 0, count: 0 };
+    item.sum += entry.score; item.count++; years.set(year, item);
+  }
+  return [...years.entries()].sort(([a], [b]) => a - b).map(([year, item]) => ({ year, average: item.sum / item.count, total: item.count }));
+}
+
+/** Years with any entry, newest first. */
+export const entryYears = (entries: Map<string, HealthDay>) => [...new Set([...entries.keys()].map((day) => Number(day.slice(0, 4))))].sort((a, b) => b - a);
 
 export const formatMinutes = (value: number) => `${Math.floor(value / 60)}h ${String(Math.round(value % 60)).padStart(2, "0")}m`;
 export function parseSleepText(value: string): number | null {

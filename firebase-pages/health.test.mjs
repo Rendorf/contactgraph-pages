@@ -88,3 +88,53 @@ test("periods, buckets and sleep text match what the dashboard shows", () => {
   assert.equal(model.formatMinutes(365), "6h 05m");
   assert.equal(model.percent(0.005), "0.5%");
 });
+
+test("a habit can count toward another for a full or half day, one level deep", () => {
+  const base = { ...model.defaultProfile("self", "Me"), created_on: "2026-12-07" };
+  const habits = [
+    { id: "glass", label: "Glass", group: "limit", target: { direction: "max", percent: 15 }, weight: 0.5 },
+    { id: "sip", label: "Sip", group: "limit", target: null, weight: null, counts_toward: { id: "glass", factor: 0.5 } },
+    { id: "run", label: "Run", group: "good", target: null, weight: null },
+  ];
+  const profile = model.validateProfile({ ...base, habits }, "self");
+  assert.deepEqual(profile.habits[1].counts_toward, { id: "glass", factor: 0.5 });
+  assert.equal("counts_toward" in profile.habits[0], false);
+  for (const [change, reason] of [
+    [{ counts_toward: { id: "missing", factor: 1 } }, /not on the list/], [{ counts_toward: { id: "sip", factor: 1 } }, /not on the list/],
+    [{ counts_toward: { id: "glass", factor: 0 } }, /part of a day/], [{ counts_toward: { id: "glass" } }, /counts toward/],
+  ]) assert.throws(() => model.validateProfile({ ...base, habits: [habits[0], { ...habits[1], ...change }] }, "self"), reason);
+  assert.throws(() => model.validateProfile({ ...base, habits: [...habits, { id: "drop", label: "Drop", group: "limit", target: null, weight: null, counts_toward: { id: "sip", factor: 1 } }] }, "self"), /itself counts toward/);
+
+  const entries = new Map([["2025-03-01", day({ habits: ["glass"] })], ["2025-03-02", day({ habits: ["sip"] })], ["2025-03-03", day({ habits: ["glass", "sip"] })], ["2025-03-04", day()],
+    ["2026-03-01", day({ habits: ["run"] })], ["2024-05-01", model.validateDay({ note: "notes only" })]]);
+  const rows = model.entriesBetween(entries, "2025-03-01", "2025-03-04");
+  assert.deepEqual(model.habitShare(rows, "glass", profile.habits), { count: 2.5, total: 4, share: 0.625 });
+  assert.deepEqual(model.habitShare(rows, "glass"), { count: 2, total: 4, share: 0.5 });
+  assert.equal(model.formatCount(2.5), "2.5");
+  assert.equal(model.weightedIndex(rows, profile.habits.filter((habit) => habit.weight !== null), profile.habits), 1.3);
+  assert.deepEqual(model.habitStreak(entries, "glass", "2025-03-01", "2025-03-05", profile.habits), { start: "2025-03-04", days: 1, best: 1, everLogged: true });
+  // Before a habit is first logged there is no record to beat.
+  assert.deepEqual(model.habitStreak(entries, "run", "2024-01-01", "2026-03-05"), { start: "2026-03-02", days: 3, best: 3, everLogged: true });
+  // 2024 has notes but no habits, so it is not a 0% year; nor is any year before a habit's first log.
+  assert.deepEqual(model.yearlyShares(entries, "glass", "2026-12-07", profile.habits).map((item) => [item.year, item.share]), [[2025, 0.625], [2026, 0]]);
+  assert.deepEqual(model.yearlyShares(entries, "run", "2026-12-07", profile.habits).map((item) => item.year), [2026]);
+  assert.equal(model.firstLogged(entries, "glass", profile.habits), "2025-03-01");
+  assert.equal(model.firstLogged(entries, "missing", profile.habits), null);
+  assert.deepEqual(model.yearlyScores(entries, "2026-12-07").map((item) => [item.year, item.average]), [[2025, 9], [2026, 9]]);
+  assert.deepEqual(model.entryYears(entries), [2026, 2025, 2024]);
+});
+
+test("a dose may have no recorded time, but a given time must be valid", () => {
+  assert.deepEqual(model.validateDay({ doses: [{ time: "", name: "Syrup" }] }).doses, [{ time: "", name: "Syrup" }]);
+  assert.throws(() => model.validateDay({ doses: [{ time: "8:00", name: "Syrup" }] }), /HH:MM, or leave it empty/);
+});
+
+test("an earlier calendar year is a full period compared with the year before", () => {
+  assert.deepEqual(model.periodRange("y2024", "2026-12-07"), { from: "2024-01-01", to: "2024-12-31", days: 366, label: "2024" });
+  assert.deepEqual(model.periodRange("y2024", "2026-12-07", 1), { from: "2023-01-01", to: "2023-12-31", days: 365, label: "2023" });
+  assert.deepEqual(model.periodRange("y2026", "2026-12-07"), model.periodRange("year", "2026-12-07"));
+  assert.ok(model.isYearPeriod("y2019") && model.isYearPeriod("year") && !model.isYearPeriod("90"));
+  const buckets = model.periodBuckets("y2024", "2026-12-07");
+  assert.equal(buckets.length, 12);
+  assert.deepEqual([buckets[1].from, buckets[1].to, buckets[11].to, buckets[11].long], ["2024-02-01", "2024-02-29", "2024-12-31", "Dec 2024"]);
+});
