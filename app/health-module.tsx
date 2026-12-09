@@ -1,14 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChartColumn, Check, ChevronDown, ChevronRight, ChevronUp, Flame, HeartPulse, ListChecks, Lock, Pencil, Plus, Repeat2, Sparkles, Table2, Thermometer, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAuth } from "./auth-context";
 import {
   FEVER, HEALTH_MAX_PROFILES, addDays, defaultProfile, entriesBetween, entriesFor, entryYears, episodes, firstLogged, formatCount, formatMinutes, habitCounter, habitShare, habitStreak,
-  isUnwell, isYearPeriod, maxTemp, ongoingEpisode, parseSleepText, percent, periodBuckets, periodRange, shortDate, sleepAfter, slugForHabit, targetStatus,
-  validateDay, weightedIndex, yearlyScores, yearlyShares,
+  isUnwell, isYearPeriod, maxTemp, ongoingEpisode, parseSleepText, percent, periodBuckets, periodRange, readHealthDay, shortDate, sleepAfter, slugForHabit, targetStatus,
+  validHealthDate, validateDay, weightedIndex, yearlyScores, yearlyShares,
   type HealthDay, type HealthDose, type HealthGroup, type HealthHabit, type HealthKind, type HealthPeriod, type HealthProfile, type HealthTemp, type HealthView,
 } from "./health-model";
 
@@ -213,6 +213,16 @@ function DataTable({ head, rows }: Table) {
     <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) => column ? <td key={column}>{cell}</td> : <th scope="row" key={column}>{cell}</th>)}</tr>)}</tbody></table>;
 }
 
+class ChartBoundary extends Component<{ table?: Table | null; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return this.props.table ? <div className="hl-table-wrap"><p className="hl-hint" role="status">Chart unavailable. Showing the values as a table.</p><DataTable {...this.props.table} /></div>
+      : <p className="hl-hint" role="status">This section could not be displayed.</p>;
+  }
+}
+
 function Card({ title, sub, table, wide, full, action, className, children, id }: {
   title: ReactNode; sub?: ReactNode; table?: Table | null; wide?: boolean; full?: boolean; action?: ReactNode; className?: string; children: ReactNode; id?: string;
 }) {
@@ -220,7 +230,7 @@ function Card({ title, sub, table, wide, full, action, className, children, id }
   return <section className={classes("hl-card", wide && "hl-wide", full && "hl-full", className)} id={id}>
     <div className="hl-card-head"><div><h3>{title}</h3>{sub && <p>{sub}</p>}</div>
       {table ? <button type="button" className="hl-link" aria-pressed={showTable} onClick={() => setShowTable((value) => !value)}>{showTable ? <ChartColumn /> : <Table2 />}<span>{showTable ? "Chart" : "Table"}</span></button> : action}</div>
-    {showTable && table ? <div className="hl-table-wrap"><DataTable {...table} /></div> : children}
+    {showTable && table ? <div className="hl-table-wrap"><DataTable {...table} /></div> : <ChartBoundary table={table}>{children}</ChartBoundary>}
   </section>;
 }
 
@@ -282,6 +292,21 @@ function Heatmap({ entries, from, to, today, kind, colorBy, habitLabel, showPriv
 }
 
 /* ---------- Main module ---------- */
+type DashboardBoundaryProps = {
+  profile: HealthProfile; entries: Map<string, HealthDay>; today: string; period: HealthPeriod; years: number[];
+  onPeriod: (period: HealthPeriod) => void; onLog: () => void; canManage: boolean; showPrivate: boolean; children: ReactNode;
+};
+
+/** A failed chart must not take the Health module or the rest of ContactGraph down. */
+class DashboardBoundary extends Component<DashboardBoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) return <DashboardSummary {...this.props} />;
+    return this.props.children;
+  }
+}
+
 export function HealthModule({ contacts }: { contacts: Contact[] }) {
   const { can } = useAuth();
   const canManage = can("health.manage");
@@ -386,9 +411,11 @@ export function HealthModule({ contacts }: { contacts: Contact[] }) {
     onDay={(value) => { setSelectedDay(value); setScoreError(false); }} onEdit={edit} onSave={() => void save()} onRemove={() => void removeDay()} onRepeat={repeatYesterday}
     onDiscard={() => discard(draftKey)} onPrivate={() => setPrivateOpen((value) => !value)} onExtra={(name, open) => setExtraOpen((current) => ({ ...current, [name]: open }))}
     onLists={() => setSheet("lists")} />;
-  else body = profile.kind === "self"
-    ? <SelfDashboard profile={profile} entries={entries} today={today} period={period} years={pastYears} onPeriod={setPeriod} colorBy={colorBy || "score"} onColorBy={setColorBy} showPrivate={showPrivate} onPrivate={() => setShowPrivate((value) => !value)} onLog={() => setTab("log")} canManage={canManage} />
-    : <FamilyDashboard profile={profile} entries={entries} today={today} period={period} years={pastYears} onPeriod={setPeriod} colorBy={colorBy || "unwell"} onColorBy={setColorBy} />;
+  else body = <DashboardBoundary key={`${profile.id}|${period}|${showPrivate}`} profile={profile} entries={entries} today={today} period={period} years={pastYears} onPeriod={setPeriod} onLog={() => setTab("log")} canManage={canManage} showPrivate={showPrivate}>
+    {profile.kind === "self"
+      ? <SelfDashboard profile={profile} entries={entries} today={today} period={period} years={pastYears} onPeriod={setPeriod} colorBy={colorBy || "score"} onColorBy={setColorBy} showPrivate={showPrivate} onPrivate={() => setShowPrivate((value) => !value)} onLog={() => setTab("log")} canManage={canManage} />
+      : <FamilyDashboard profile={profile} entries={entries} today={today} period={period} years={pastYears} onPeriod={setPeriod} colorBy={colorBy || "unwell"} onColorBy={setColorBy} />}
+  </DashboardBoundary>;
 
   return <section className="health-module" {...handlers}>
     {header}
@@ -806,6 +833,47 @@ function FamilyDashboard({ profile, entries, today, period, years, onPeriod, col
           <span className="track"><span className="fill" style={{ width: `${(item.count / topSymptom) * 100}%` }} /></span><span className="fig">{item.count}</span></li>)}</ul> : <p className="hl-hint">No symptoms logged.</p>}
       </Card>
     </div>
+    <Footnote />
+  </>;
+}
+
+/** Chart-free fallback keeps the log's main counts accessible after a render failure. */
+function DashboardSummary({ profile, entries, today, period, years, onPeriod, onLog, canManage, showPrivate }: DashboardBoundaryProps) {
+  const safeToday = validHealthDate(today) ? today : new Date().toISOString().slice(0, 10);
+  const safePeriod = period === "30" || period === "90" || period === "year" || /^y\d{4}$/.test(period) ? period : "30";
+  const clean = new Map<string, HealthDay>();
+  for (const [date, entry] of entries) {
+    if (!validHealthDate(date)) continue;
+    const day = readHealthDay(entry);
+    if (day) clean.set(date, day);
+  }
+  const range = periodRange(safePeriod, safeToday);
+  const rows = entriesBetween(clean, range.from, range.to);
+  const unwell = rows.filter((row) => isUnwell(row.entry, profile.kind));
+  const scores = rows.flatMap((row) => row.entry.score == null ? [] : [row.entry.score]);
+  const sleep = rows.flatMap((row) => row.entry.sleep ? [row.entry.sleep.total] : []);
+  const targets = profile.kind === "self" ? profile.habits.filter((habit) => habit.target && (showPrivate || habit.group !== "private")).map((habit) => {
+    const share = habitShare(rows, habit.id, profile.habits);
+    return [habit.label, `${formatCount(share.count)} / ${share.total}`, percent(share.share),
+      `${habit.target!.direction === "min" ? "At least" : "Under"} ${habit.target!.percent}%`];
+  }) : [];
+  const recent = [...rows].reverse().slice(0, 30).map((row) => [dayLabel(row.date), String(row.entry.score ?? "–"),
+    profile.kind === "self" ? row.entry.habits.filter((id) => showPrivate || profile.habits.find((habit) => habit.id === id)?.group !== "private")
+      .map((id) => profile.habits.find((habit) => habit.id === id)?.label ?? id).join(", ") : row.entry.symptoms.join(", "),
+    noteLine(row.entry.note)]);
+  return <>
+    <div className="hl-card" role="alert"><h3>Dashboard summary</h3><p>Some charts could not be displayed. Your saved entries are available below.</p>
+      {canManage && <button type="button" className="hl-btn secondary" onClick={onLog}>Open the log</button>}</div>
+    <PeriodFilter period={safePeriod} years={years} onPeriod={onPeriod} />
+    <div className="hl-kpis">
+      <div className="hl-kpi"><span>{profile.kind === "self" ? "Days logged" : "Unwell days"}</span><b>{profile.kind === "self" ? rows.length : unwell.length}</b><small>{range.label}</small></div>
+      <div className="hl-kpi"><span>{profile.kind === "self" ? "Average wellbeing" : "Fever days"}</span><b>{profile.kind === "self" ? mean(scores)?.toFixed(1) ?? "–" : rows.filter((row) => maxTemp(row.entry) >= FEVER).length}</b><small>{profile.kind === "self" ? "out of 10" : `${FEVER} °C or more`}</small></div>
+      <div className="hl-kpi"><span>{profile.kind === "self" ? "Average sleep" : "Medicine doses"}</span><b>{profile.kind === "self" ? sleep.length ? formatMinutes(mean(sleep)!) : "–" : rows.reduce((sum, row) => sum + row.entry.doses.length, 0)}</b><small>{profile.kind === "self" ? plural(sleep.length, "night") : range.label}</small></div>
+    </div>
+    {profile.kind === "self" && targets.length > 0 && <section className="hl-card"><h3>Targets</h3><div className="hl-table-wrap"><DataTable head={["Habit", "Days", "Share", "Target"]} rows={targets} /></div></section>}
+    {profile.kind === "self" && <section className="hl-card"><h3>Year by year</h3><div className="hl-table-wrap"><DataTable head={["Year", "Average wellbeing", "Days scored"]} rows={yearlyScores(clean, safeToday).map((item) => [String(item.year), item.average.toFixed(1), String(item.total)])} /></div></section>}
+    {profile.kind === "family" && <section className="hl-card"><h3>Illness episodes</h3><div className="hl-table-wrap"><DataTable head={["Started", "Ended", "Days"]} rows={episodes(clean, range.from, range.to, "family").map((item) => [dayLabel(item.start), dayLabel(item.end), String(item.days.length)])} /></div></section>}
+    <section className="hl-card"><h3>Recent entries</h3><div className="hl-table-wrap"><DataTable head={["Day", "Wellbeing", profile.kind === "self" ? "Habits" : "Symptoms", "Note"]} rows={recent} /></div></section>
     <Footnote />
   </>;
 }

@@ -45,6 +45,17 @@ test("Firestore month documents become API months and skip invalid days", () => 
   assert.equal(model.isHealthDayField("d32"), false);
 });
 
+test("dashboard entries skip malformed cached days and impossible dates", () => {
+  const entries = model.entriesFor({ months: [
+    { profile_id: "self", month: "2026-12", days: { "07": day(), "08": { score: 100 }, "32": day() } },
+    { profile_id: "self", month: "2026-13", days: { "01": day() } },
+    { profile_id: "other", month: "2026-12", days: { "06": day() } },
+  ] }, "self");
+  assert.deepEqual([...entries.keys()], ["2026-12-07"]);
+  assert.equal(model.validHealthDate("2026-13-01"), false);
+  assert.equal(model.validHealthDate("2026-02-30"), false);
+});
+
 test("unwell days group into episodes, and family medicine counts as unwell", () => {
   const entries = new Map([
     ["2026-12-01", day({ score: 6, symptoms: ["Cough"], note: "Cough and fever" })], ["2026-12-02", day({ score: 7, temps: [{ time: "08:00", value: 38.2 }] })],

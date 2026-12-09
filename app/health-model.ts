@@ -46,8 +46,11 @@ type Json = Record<string, unknown>;
 export const isHealthProfileId = (value: unknown): value is string => typeof value === "string" && PROFILE_ID.test(value);
 export const healthMonthId = (profileId: string, month: string) => `${profileId}_${month}`;
 export const healthDayField = (day: string) => `d${day.slice(8, 10)}`;
-export const validHealthDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
-  && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
+export const validHealthDate = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 export const addDays = (day: string, count: number) => new Date(Date.parse(`${day}T12:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / DAY_MS);
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -250,7 +253,15 @@ export const emptyDay = (): HealthDay => ({ score: null, supplements: [], habits
 
 export function entriesFor(view: Pick<HealthView, "months">, profileId: string) {
   const map = new Map<string, HealthDay>();
-  for (const month of view.months) if (month.profile_id === profileId) for (const [day, entry] of Object.entries(month.days)) map.set(`${month.month}-${day}`, entry);
+  for (const month of view.months) {
+    if (!month || month.profile_id !== profileId || typeof month.month !== "string" || !month.days || typeof month.days !== "object" || Array.isArray(month.days)) continue;
+    for (const [day, entry] of Object.entries(month.days)) {
+      const date = `${month.month}-${day}`;
+      if (!validHealthDate(date)) continue;
+      const clean = readHealthDay(entry);
+      if (clean) map.set(date, clean);
+    }
+  }
   return map;
 }
 
