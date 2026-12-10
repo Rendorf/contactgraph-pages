@@ -844,6 +844,9 @@ button.small-tag:hover { background:#dff0ef; color:#0b626d; }
 .settings-current > div { display:flex; align-items:center; justify-content:space-between; gap:1rem; border-bottom:1px solid #edf1f3; padding:.45rem 0; }
 .settings-current span,.settings-current strong { font-size:.67rem; }
 .settings-current span { color:#748890; }
+.settings-current > div { flex-wrap:wrap; min-width:0; }
+.settings-current strong { min-width:0; overflow-wrap:anywhere; text-align:right; }
+.settings-verification-warning { margin:-.4rem 0 1rem; border-radius:var(--radius, .6rem); background:var(--status-attention-soft, #fff4e5); padding:.55rem .7rem; color:var(--status-attention, #9a5b00); font-size:.72rem; overflow-wrap:anywhere; }
 .settings-current strong { overflow:hidden; color:#294b58; text-align:right; text-overflow:ellipsis; white-space:nowrap; }
 .settings-key-field > span { display:block; margin-bottom:.4rem; color:#526f7b; font-size:.68rem; font-weight:800; }
 .settings-key-field > div { display:flex; flex-wrap:wrap; gap:.5rem; }

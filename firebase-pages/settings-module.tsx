@@ -8,6 +8,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useAuth } from "./auth-context";
 import { auth, db, isTrustedDevice, keepsSignedIn, secureSignOut, setKeepSignedIn, setTrustedDevice } from "./firebase";
 import { toast } from "sonner";
+import { syncVerification } from "./sync-verification";
 
 type SyncControl = {
   status: "idle" | "queued" | "running" | "succeeded" | "failed" | "conflicts";
@@ -17,6 +18,9 @@ type SyncControl = {
   finished_at?: string;
   error?: string;
   result?: { contacts?: number; meetings?: number; firestore_writes?: number; local_changes?: number; hermes_changes?: number; hermes_included?: boolean };
+  last_verified_at?: string;
+  last_verified_copies?: string;
+  last_hermes_verified_at?: string;
 };
 
 function ThreeWaySyncCard() {
@@ -42,6 +46,7 @@ function ThreeWaySyncCard() {
   if (!can("sync.run")) return null;
   const busy = control?.status === "queued" || control?.status === "running";
   const runnerOnline = Boolean(control?.worker_seen_at && Date.now() - Date.parse(control.worker_seen_at) < 120_000);
+  const verification = syncVerification(control);
   const run = async () => {
     const firestore = db;
     if (!firestore || !auth?.currentUser) return toast.error("Sign in again before starting synchronization.");
@@ -70,7 +75,10 @@ function ThreeWaySyncCard() {
         <div><span>Sync status</span><strong>{loading ? "Loading…" : control?.status === "queued" ? "Waiting for Mac" : control?.status === "running" ? "Synchronizing…" : control?.status === "succeeded" ? "Completed" : control?.status === "conflicts" ? "Needs conflict review" : control?.status === "failed" ? "Failed" : "Ready"}</strong></div>
         <div><span>Mac runner</span><strong>{loading ? "Checking…" : runnerOnline ? "Online" : "Offline"}</strong></div>
         {control?.finished_at && <div><span>Last finished</span><strong>{new Date(control.finished_at).toLocaleString()}</strong></div>}
+        {!loading && <div><span>Last verified</span><strong>{verification.label}</strong></div>}
+        {!loading && verification.copies.length > 0 && <div><span>Copies verified</span><strong>{verification.copies.join(", ")}</strong></div>}
       </div>
+      {!loading && verification.warning && <p role="status" className="settings-verification-warning">{verification.warning}. Run the sync, or include Hermes from the Mac, to refresh the check.</p>}
       {control?.status === "succeeded" && control.result && <p role="status">{control.result.contacts ?? 0} contacts · {control.result.meetings ?? 0} meetings · {control.result.firestore_writes ?? 0} Firebase changes · {control.result.local_changes ?? 0} Mac changes{control.result.hermes_included ? ` · ${control.result.hermes_changes ?? 0} Hermes changes` : " · Hermes excluded"}</p>}
       {(control?.status === "failed" || control?.status === "conflicts") && <p role="alert">{control.error || "Review the private sync report on the Mac."}</p>}
       <Button disabled={loading || submitting || busy || Boolean(error)} onClick={() => void run()}>{submitting ? "Requesting…" : control?.status === "running" ? "Sync in progress" : control?.status === "queued" ? "Waiting for Mac" : "Sync Mac and Firebase"}</Button>

@@ -182,6 +182,13 @@ test("three-way sync requests are authorized, single-flight, and cannot forge re
   await assertFails(env.unauthenticatedContext().firestore().doc(path).get());
   await assertFails(assistant.doc(path).get());
   await assertFails(assistant.doc(path).set({ ...request, requested_by: "assistant-uid" }));
+  // B-004: the sync card's "Last verified" comes from this document; a role with settings.manage but without sync.run must not read it.
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc("members/settings-only@example.com").set({ role_id: "settings-only", active: true });
+    await db.doc("roles/settings-only").set({ permissions: ["settings.manage", "contacts.view"] });
+  });
+  await assertFails(google("settings-only@example.com", "settings-only-uid").doc(path).get());
   await assertFails(owner.doc(path).set({ ...request, requested_by: "assistant-uid" }));
   await assertFails(owner.doc(path).set({ ...request, result: { contacts: 999 } }));
   await assertSucceeds(owner.doc(path).set(request));
