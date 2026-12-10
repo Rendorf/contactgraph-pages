@@ -36,6 +36,14 @@ export function calendarEvents(contacts: CalendarContact[], holidays: CalendarHo
 }
 export function needsAttention(event: CalendarEvent, today: string) { return event.status === 'open' && (event.type === 'followup' ? event.date <= today : event.date <= today && event.end > today); }
 export const attentionCount = (events: CalendarEvent[], today: string) => new Set(events.filter(e => needsAttention(e, today)).map(e => e.id)).size;
+/** How far back Today looks for birthdays and holidays that passed without an outcome (B-050). */
+export const MISSED_DAYS = 14;
+/** Open birthdays and holidays whose occurrence ended within the last MISSED_DAYS days, most recent first. Follow-ups never count: overdue ones stay in "Needs attention". Separate from needsAttention, so the Today badge is unchanged. */
+export function missedOccasions(events: CalendarEvent[], today: string, days = MISSED_DAYS) {
+  const from = addDays(today, -days);
+  const seen = new Set<string>();
+  return events.filter(e => e.type !== 'followup' && e.status === 'open' && e.end <= today && e.end > from && !seen.has(e.id) && seen.add(e.id)).sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
+}
 
 /** Calendar months, clamped at month end (Feb 29 → Feb 28 next year). */
 export function addMonths(day: string, count: number) {
@@ -51,7 +59,8 @@ export function addMonths(day: string, count: number) {
 }
 export function calendarWindowEvents(contacts: CalendarContact[], holidays: CalendarHoliday[], followups: FollowupData, states: OccurrenceState[], today: string, month: string) {
   const monthStart = `${month.slice(0, 7)}-01`;
-  const upcoming = calendarEvents(contacts, holidays, followups, states, today, addMonths(today, 12));
+  // Start MISSED_DAYS back so Today can list recent occasions that passed without an outcome; upcomingEvents still filters to end > today.
+  const upcoming = calendarEvents(contacts, holidays, followups, states, addDays(today, -MISSED_DAYS), addMonths(today, 12));
   // Include adjacent dates shown in the month grid without tying upcoming to navigation.
   const visible = calendarEvents(contacts, holidays, followups, states, addDays(monthStart, -7), addDays(addMonths(monthStart, 1), 7));
   return [...new Map([...upcoming, ...visible].map(event => [event.id, event])).values()].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));

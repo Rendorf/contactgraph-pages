@@ -63,3 +63,27 @@ test('rolling twelve-month bounds clamp leap-day and include ongoing multi-day o
   assert.equal(upcomingEvents(events, '2027-01-01').length, 1);
   assert.equal(upcomingEvents(events, '2027-01-03').length, 0);
 });
+test('B-050: missed occasions are open birthdays and holidays from the last 14 days, never follow-ups, and never the badge', async () => {
+  const { missedOccasions, MISSED_DAYS, needsAttention } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  assert.equal(MISSED_DAYS, 14);
+  const today = '2026-12-11';
+  const people = [{ id: 'y', name: 'Yesterday', birthday: '--12-10' }, { id: 'e', name: 'Edge', birthday: '--11-27' }, { id: 'o', name: 'Old', birthday: '--11-26' }, { id: 't', name: 'Today', birthday: '--12-11' }];
+  const holidays = [{ id: 'h', title: 'Two days', start_date: '2026-12-08', end_date: '2026-12-10', recurrence: [] }];
+  const followups = { actions: [{ id: 'a', title: 'Call', contact_id: 'y', due_date: '2026-12-01' }], suggestions: [] };
+  const events = calendarWindowEvents(people, holidays, followups, [], today, today);
+  const missed = missedOccasions(events, today);
+  assert.deepEqual(missed.map(e => e.id), ['birthday:y:2026-12-10', 'holiday:h:2026-12-08', 'birthday:e:2026-11-27']);
+  assert.ok(missed.every(e => !needsAttention(e, today)), 'missed rows are not attention rows');
+  assert.equal(attentionCount(events, today), 2, 'badge = today birthday + overdue follow-up only');
+  const handled = calendarWindowEvents(people, holidays, followups, [{ id: 'birthday:y:2026-12-10', status: 'handled', revision: 1 }, { id: 'holiday:h:2026-12-08', status: 'no_action', revision: 1 }], today, today);
+  assert.deepEqual(missedOccasions(handled, today).map(e => e.id), ['birthday:e:2026-11-27']);
+  assert.deepEqual(missedOccasions(events, today, 1).map(e => e.id), ['birthday:y:2026-12-10']);
+  assert.equal(missedOccasions([], today).length, 0);
+});
+test('B-050: the Today window reaches 14 days back even on the first of a month, and upcoming is unchanged', async () => {
+  const { missedOccasions } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  const people = [{ id: 'a', name: 'A', birthday: '--11-17' }, { id: 'b', name: 'B', birthday: '--11-16' }];
+  const events = calendarWindowEvents(people, [], empty, [], '2026-12-01', '2026-12-01');
+  assert.deepEqual(missedOccasions(events, '2026-12-01').map(e => e.id), ['birthday:a:2026-11-17']);
+  assert.deepEqual(upcomingEvents(events, '2026-12-01').map(e => e.date), ['2027-11-16', '2027-11-17']);
+});

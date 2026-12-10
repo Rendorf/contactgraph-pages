@@ -1197,6 +1197,14 @@ button.small-tag:hover { background:#dff0ef; color:#0b626d; }
 .today-item div strong { overflow:hidden; margin:.12rem 0; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; }
 .today-item div span { color:var(--text-subtle); font-size:.66rem; }
 .today-empty { display:grid; min-height:15rem; place-items:center; align-content:center; gap:.4rem; color:var(--text-subtle); text-align:center; font-size:.75rem; }
+.today-missed { margin-top:1.1rem; border-top:1px solid var(--border); padding-top:1rem; }
+.today-missed .today-section-heading { margin-bottom:.35rem; }
+.today-missed > .today-muted { margin:0 0 .7rem; border-top:0; padding:0; }
+.today-missed-count { display:inline-grid; min-width:1.4rem; height:1.4rem; place-items:center; margin-left:.4rem; border-radius:999px; background:var(--status-attention-soft); color:var(--status-attention); font-size:.7rem; font-weight:800; vertical-align:middle; }
+.today-item.missed { grid-template-columns:2.4rem minmax(0,1fr); }
+.today-item.missed div strong { white-space:normal; overflow-wrap:anywhere; }
+.today-item-actions { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:.4rem; min-width:0; }
+.today-item-actions button { min-height:2.5rem; }
 .today-empty svg { width:2rem; color:var(--status-success); }
 .today-empty strong { color:var(--foreground); font-size:.9rem; }
 .today-meeting,.today-upcoming { display:flex; width:100%; align-items:center; gap:.65rem; border-top:1px solid var(--border); padding:.7rem .1rem; text-align:left; }
