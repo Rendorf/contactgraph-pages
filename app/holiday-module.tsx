@@ -12,7 +12,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ContactMessageHistory } from "./contact-message-history";
 import { useAuth } from "./auth-context";
-import { GenerationDataNotice } from "./data-use-notice";
+import { GenerationDataNotice, RegenerateDataNotice, notesConsentKey } from "./data-use-notice";
 
 export type Holiday = {
   id: string;
@@ -90,7 +90,6 @@ export function MessageGenerator({ holiday, contacts, open, onOpenChange, server
   const [recipientQuery, setRecipientQuery] = useState("");
   const [recipientTag, setRecipientTag] = useState("");
   const [guidance, setGuidance] = useState("");
-  const [includeNotes, setIncludeNotes] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [messages, setMessages] = useState<GeneratedMessage[]>([]);
   const [showPicker, setShowPicker] = useState(true);
@@ -113,7 +112,11 @@ export function MessageGenerator({ holiday, contacts, open, onOpenChange, server
       return matchesTag && (!needle || searchable.includes(needle));
     }).sort((a, b) => searchRank(a.name, recipientQuery) - searchRank(b.name, recipientQuery));
   }, [contacts, recipientQuery, recipientTag]);
-  useEffect(() => { setIncludeNotes(false); }, [open, holiday?.id]);
+  // B-023: consent to send notes is per request and per recipient set. It is stored with the key of the dialog state, holiday and recipients it was given for, so it reads as false as soon as the dialog reopens, the holiday changes, or a recipient is added or removed.
+  const consentKey = notesConsentKey(open, holiday?.id, selectedIds);
+  const [notesConsent, setNotesConsent] = useState({ key: "", value: false });
+  const includeNotes = notesConsent.key === consentKey && notesConsent.value;
+  const setIncludeNotes = (value: boolean) => setNotesConsent({ key: consentKey, value });
   const selectedContacts = useMemo(() => contacts.filter((contact) => selectedIds.has(contact.id)), [contacts, selectedIds]);
   const toggleRecipient = (contactId: string) => setSelectedIds((current) => {
     const next = new Set(current);
@@ -212,8 +215,9 @@ export function MessageGenerator({ holiday, contacts, open, onOpenChange, server
           </div>
         </> : <>
           <div className="generated-message-summary"><div><Languages /><span><strong>{messages.length} individual messages</strong><small>{language} · nothing has been sent</small></span></div><Button size="sm" variant="outline" onClick={() => setShowPicker(true)}>Edit recipients</Button></div>
+          <RegenerateDataNotice id="generator-regenerate-notice" guidance />
           <div className="personal-message-results">{messages.map((message) => { const contact = contacts.find((item) => item.id === message.contact_id); if (!contact) return null; return <article key={message.sequence}>
-            <header><div><strong>{contact.name}</strong><small>{contact.interaction_type || "Address form unrecorded"}</small></div><div className="message-card-actions"><Button size="sm" variant="outline" onClick={() => setHistoryContact(contact)}><History />History</Button><Button size="sm" variant="outline" onClick={() => void regenerateMessage(message)} disabled={regeneratingId === message.sequence}><RefreshCw className={regeneratingId === message.sequence ? "animate-spin" : ""} />{regeneratingId === message.sequence ? "Regenerating…" : "Regenerate"}</Button><Button size="sm" variant="outline" onClick={() => void saveMessage(message)} disabled={!dirtyIds.has(message.sequence) || savingId === message.sequence}><Save />{savingId === message.sequence ? "Saving…" : dirtyIds.has(message.sequence) ? "Save edit" : "Saved"}</Button><Button size="sm" variant="outline" onClick={() => void copy(message)}><Copy />{copied === message.sequence ? "Copied" : "Copy"}</Button></div></header>
+            <header><div><strong>{contact.name}</strong><small>{contact.interaction_type || "Address form unrecorded"}</small></div><div className="message-card-actions"><Button size="sm" variant="outline" onClick={() => setHistoryContact(contact)}><History />History</Button><Button size="sm" variant="outline" aria-describedby="generator-regenerate-notice" onClick={() => void regenerateMessage(message)} disabled={regeneratingId === message.sequence}><RefreshCw className={regeneratingId === message.sequence ? "animate-spin" : ""} />{regeneratingId === message.sequence ? "Regenerating…" : "Regenerate"}</Button><Button size="sm" variant="outline" onClick={() => void saveMessage(message)} disabled={!dirtyIds.has(message.sequence) || savingId === message.sequence}><Save />{savingId === message.sequence ? "Saving…" : dirtyIds.has(message.sequence) ? "Save edit" : "Saved"}</Button><Button size="sm" variant="outline" onClick={() => void copy(message)}><Copy />{copied === message.sequence ? "Copied" : "Copy"}</Button></div></header>
             <div className="message-contact-details"><span><Mail />{(contact.emails ?? []).map((item) => item.address).filter(Boolean).join(", ") || "Email not recorded"}</span><span><Phone />{(contact.phones ?? []).map((item) => item.number).filter(Boolean).join(", ") || "Phone not recorded"}</span></div>
             <label className="message-edit-label"><span>Editable draft{dirtyIds.has(message.sequence) ? " · unsaved changes" : ""}</span><Textarea value={message.content} onChange={(event) => editMessage(message, event.target.value)} aria-label={`Message for ${contact.name}`} /></label>
           </article>; })}</div>
@@ -332,10 +336,11 @@ export function MessageHistory({ open, onOpenChange, contacts, serverConfigured 
       </DialogHeader>
       <div className="message-history-body">
         <div className="message-history-toolbar"><div className="recipient-search"><Search /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search contact, holiday, language, or message…" /></div><span>{filteredMessages.length} of {messages.length} messages</span></div>
+        {!loading && filteredMessages.length > 0 && can("drafts.manage") && <RegenerateDataNotice id="history-regenerate-notice" guidance={false} />}
         {loading ? <div className="message-history-loading">Loading saved messages…</div> : filteredMessages.length ? <div className="personal-message-results history-results">{filteredMessages.map((message) => {
           const contact = contacts.find((item) => item.id === message.contact_id);
           return <article key={message.sequence}>
-            <header><div><strong>{message.contact_name || contact?.name || "Deleted contact"} <span className={`message-status ${message.status}`}>{message.status === "sent" ? "Sent" : "Generated"}</span></strong><small>{message.holiday_title || message.holiday_id} · {message.language} · {message.created_at?.replace("T", " ")}</small></div><div className="message-card-actions">{can("drafts.manage") && <><Button size="sm" variant="outline" onClick={() => void toggleSent(message)} disabled={workingId === message.sequence}>{message.status === "sent" ? <Undo2 /> : <Send />}{message.status === "sent" ? "Mark unsent" : "Mark sent"}</Button><Button size="sm" variant="outline" onClick={() => void regenerateMessage(message)} disabled={!serverConfigured || workingId === message.sequence}><RefreshCw className={workingId === message.sequence ? "animate-spin" : ""} />Regenerate</Button><Button size="sm" variant="outline" onClick={() => void saveMessage(message)} disabled={!dirtyIds.has(message.sequence) || workingId === message.sequence}><Save />{dirtyIds.has(message.sequence) ? "Save edit" : "Saved"}</Button></>}<Button size="sm" variant="outline" onClick={() => void copyMessage(message)}><Copy />{copied === message.sequence ? "Copied" : "Copy"}</Button>{can("drafts.manage") && <Button size="sm" variant="outline" className="message-delete-button" onClick={() => void deleteMessage(message)} disabled={workingId === message.sequence}><Trash2 />Delete</Button>}</div></header>
+            <header><div><strong>{message.contact_name || contact?.name || "Deleted contact"} <span className={`message-status ${message.status}`}>{message.status === "sent" ? "Sent" : "Generated"}</span></strong><small>{message.holiday_title || message.holiday_id} · {message.language} · {message.created_at?.replace("T", " ")}</small></div><div className="message-card-actions">{can("drafts.manage") && <><Button size="sm" variant="outline" onClick={() => void toggleSent(message)} disabled={workingId === message.sequence}>{message.status === "sent" ? <Undo2 /> : <Send />}{message.status === "sent" ? "Mark unsent" : "Mark sent"}</Button><Button size="sm" variant="outline" aria-describedby="history-regenerate-notice" onClick={() => void regenerateMessage(message)} disabled={!serverConfigured || workingId === message.sequence}><RefreshCw className={workingId === message.sequence ? "animate-spin" : ""} />Regenerate</Button><Button size="sm" variant="outline" onClick={() => void saveMessage(message)} disabled={!dirtyIds.has(message.sequence) || workingId === message.sequence}><Save />{dirtyIds.has(message.sequence) ? "Save edit" : "Saved"}</Button></>}<Button size="sm" variant="outline" onClick={() => void copyMessage(message)}><Copy />{copied === message.sequence ? "Copied" : "Copy"}</Button>{can("drafts.manage") && <Button size="sm" variant="outline" className="message-delete-button" onClick={() => void deleteMessage(message)} disabled={workingId === message.sequence}><Trash2 />Delete</Button>}</div></header>
             <div className="message-contact-details"><span><Mail />{(contact?.emails ?? []).map((item) => item.address).filter(Boolean).join(", ") || "Email not recorded"}</span><span><Phone />{(contact?.phones ?? []).map((item) => item.number).filter(Boolean).join(", ") || "Phone not recorded"}</span></div>
             <label className="message-edit-label"><span>Saved draft{dirtyIds.has(message.sequence) ? " · unsaved changes" : ""}</span><Textarea readOnly={!can("drafts.manage")} value={message.content} onChange={(event) => editMessage(message, event.target.value)} aria-label={`Saved message for ${message.contact_name || contact?.name || "contact"}`} /></label>
           </article>;
