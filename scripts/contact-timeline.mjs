@@ -69,3 +69,62 @@ export function paginateTimeline(entries, limit, cursorValue) {
   const hasMore = start + items.length < entries.length;
   return { items, next_cursor: hasMore && items.length ? encodeTimelineCursor(items.at(-1)) : null };
 }
+
+export const TIMELINE_LIMIT_ERROR = "Timeline limit must be from 1 to 100.";
+const PERMISSION_ERROR = "You do not have permission for this action.";
+
+/** @param {string | null | undefined} value The raw `limit` query value; empty means the default of 30. */
+export function timelineLimit(value) {
+  const raw = value === null || value === undefined || value === "" ? "30" : String(value);
+  if (!/^\d{1,3}$/.test(raw)) return null;
+  const limit = Number(raw);
+  return limit >= 1 && limit <= 100 ? limit : null;
+}
+
+/**
+ * Route logic shared by the Mac/Hermes server and the Firebase build for `GET /api/contacts/:id/timeline` (B-028).
+ * Validation happens before any read; loaders run only for the permissions the role holds, so a role never receives
+ * entry types it may not see. Client mistakes come back as `{ status, body }`; only unexpected failures throw.
+ * @param {{
+ *   contactId: unknown,
+ *   limit?: string | null,
+ *   cursor?: string | null,
+ *   can: (permission: string) => boolean,
+ *   contactExists: (contactId: string) => Promise<boolean>,
+ *   load: { meetings: () => Promise<any[]>, followups: () => Promise<{ actions?: any[] }>, messages: () => Promise<any[]>, states: () => Promise<any[]> },
+ * }} input
+ * @returns {Promise<{ status: number, body: Record<string, unknown> }>}
+ */
+export async function timelineRoute({ contactId, limit = null, cursor = null, can, contactExists, load }) {
+  if (!can("contacts.view")) return { status: 403, body: { error: PERMISSION_ERROR } };
+  if (typeof contactId !== "string" || !contactId || contactId.length > 200 || /[\u0000-\u001f]/.test(contactId)) return { status: 400, body: { error: "Invalid contact id." } };
+  const pageSize = timelineLimit(limit);
+  if (pageSize === null) return { status: 400, body: { error: TIMELINE_LIMIT_ERROR } };
+  try { decodeTimelineCursor(cursor); } catch { return { status: 400, body: { error: "Invalid timeline cursor." } }; }
+  if (!await contactExists(contactId)) return { status: 404, body: { error: "Contact not found." } };
+  const [meetings, followups, messages, states] = await Promise.all([
+    can("meetings.view") ? load.meetings() : Promise.resolve([]),
+    can("followups.view") ? load.followups() : Promise.resolve({ actions: [] }),
+    can("drafts.view") ? load.messages() : Promise.resolve([]),
+    load.states(),
+  ]);
+  try {
+    return { status: 200, body: paginateTimeline(timelineEntries({ contactId, meetings, followups, messages, states }), pageSize, cursor) };
+  } catch (error) {
+    if (error instanceof Error && error.message === "Invalid timeline cursor.") return { status: 400, body: { error: error.message } };
+    throw error;
+  }
+}
+
+/**
+ * When one copy proxies the timeline to another copy, a refusal there must reach the client with the same status
+ * instead of a generic 500 (B-028). Returns null for anything that is not a client-side status from the other copy.
+ * @param {unknown} error An error carrying the other copy's HTTP `status`.
+ */
+export function timelineProxyResponse(error) {
+  const status = error && typeof error === "object" && "status" in error ? Number(error.status) : NaN;
+  if (status === 403) return { status, body: { error: PERMISSION_ERROR } };
+  if (status === 404) return { status, body: { error: "Contact not found." } };
+  if (status === 400) return { status, body: { error: error instanceof Error && error.message ? error.message : "Invalid timeline request." } };
+  return null;
+}

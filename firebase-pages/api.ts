@@ -11,7 +11,7 @@ import { overlay, queueDelete, queuePut, syncPending } from "./offline";
 import { isFirestoreQuotaExceeded } from "./quota.mjs";
 import { hermesChatFetch, hermesOsintFetch, hermesRequest } from "./hermes-api";
 import { deleteLocalRecording, deleteLocalRecordingsForMeeting, getLocalRecording, listLocalRecordings, saveLocalRecording } from "./recording-store";
-import { paginateTimeline, timelineEntries } from "../scripts/contact-timeline.mjs";
+import { timelineRoute } from "../scripts/contact-timeline.mjs";
 
 // This adapter normalizes heterogeneous Firestore documents at each route boundary.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -709,25 +709,18 @@ async function route(url: URL, options?: RequestInit): Promise<Response> {
     }
     const timeline = /^\/api\/contacts\/([^/]+)\/timeline$/.exec(path);
     if (timeline && method === "GET") {
-      const contactId = cleanId(timeline[1]);
-      if (!await readOne("contacts", contactId)) return response({ error: "Contact not found." }, 404);
-      const limitValue = url.searchParams.get("limit") || "30";
-      if (!/^\d{1,3}$/.test(limitValue) || Number(limitValue) < 1 || Number(limitValue) > 100) return response({ error: "Timeline limit must be from 1 to 100." }, 400);
+      // Shared with the Mac/Hermes server: 403 without contacts.view, 400/404 for bad input, role-filtered entries (B-028).
       const permissions = await currentPermissions();
-      const allowed = (permission: string) => permissions.includes("*") || permissions.includes(permission);
-      const [meetings, followups, messages, states] = await Promise.all([
-        allowed("meetings.view") ? readRows("meetings") : Promise.resolve([]),
-        allowed("followups.view") ? followupsView() : Promise.resolve({ actions: [] }),
-        allowed("drafts.view") ? readRows("holiday_messages") : Promise.resolve([]),
-        allowed("contacts.view") ? readAll("calendar_occurrence_states", "birthday") : Promise.resolve([]),
-      ]);
-      try {
-        const result = paginateTimeline(timelineEntries({ contactId, meetings, followups, messages, states }), Number(limitValue), url.searchParams.get("cursor"));
-        return new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json", "cache-control": "private, no-store" } });
-      } catch (error) {
-        if (error instanceof Error && error.message === "Invalid timeline cursor.") return response({ error: error.message }, 400);
-        throw error;
-      }
+      const result = await timelineRoute({
+        contactId: timeline[1], limit: url.searchParams.get("limit"), cursor: url.searchParams.get("cursor"),
+        can: (permission: string) => permissions.includes("*") || permissions.includes(permission),
+        contactExists: async (id: string) => { try { return Boolean(await readOne("contacts", cleanId(id))); } catch { return false; } },
+        load: {
+          meetings: () => readRows("meetings"), followups: () => followupsView(), messages: () => readRows("holiday_messages"),
+          states: () => readAll("calendar_occurrence_states", "birthday"),
+        },
+      });
+      return new Response(JSON.stringify(result.body), { status: result.status, headers: { "content-type": "application/json", ...(result.status === 200 ? { "cache-control": "private, no-store" } : {}) } });
     }
     if (path === "/api/contacts" && method === "POST") {
       const item = parse(options) as Item;
