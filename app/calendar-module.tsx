@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Calendar } from '@/components/ui/calendar';
 import { useAuth } from './auth-context';
 import { MessageGenerator, MessageHistory } from './holiday-module';
@@ -26,6 +27,7 @@ export function CalendarModule({ contacts, data, month, onMonthChange, onOpenSet
   const [visibleCount, setVisibleCount] = useState(20);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [newDate, setNewDate] = useState(addDays(data.today, 1));
   const [history, setHistory] = useState(false);
   const [generator, setGenerator] = useState(false);
@@ -79,7 +81,7 @@ export function CalendarModule({ contacts, data, month, onMonthChange, onOpenSet
       {filter !== 'meeting' && <section className="space-y-2" aria-label="Upcoming events"><h2 className="text-lg font-semibold">Upcoming{filter === 'holiday' ? ' holidays' : filter === 'birthday' ? ' birthdays' : filter === 'followup' ? ' follow-ups' : ' events'}</h2><p className="pb-2 text-sm text-slate-500">From today through {dateLabel(addMonths(data.today, 12))}, across all months.</p>{data.loading ? <p role="status">Loading upcoming events…</p> : upcoming.length ? eventRows(upcoming.slice(0, visibleCount)) : <p className="text-sm text-slate-500">{data.error ? 'Upcoming events could not be fully loaded.' : 'No matching events in the next 12 months.'}</p>}{upcoming.length > visibleCount && <Button variant="outline" className="mt-3" onClick={() => setVisibleCount(count => count + 20)}>Show more ({upcoming.length - visibleCount} remaining)</Button>}</section>}
     </div>
     <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open && !busy) setSelectedId(null); }}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus(); }} className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"><DialogHeader><DialogTitle>{selected?.title}</DialogTitle><DialogDescription>{selected && dateLabel(selected.date)} · {selected?.type === 'followup' ? 'Manage this follow-up.' : 'The outcome applies only to this occurrence. Drafting and copying do not mark it handled or sent.'}</DialogDescription></DialogHeader>
-      {selected?.type === 'followup' ? <div className="space-y-4">{can('followups.manage') && <><div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void followup('complete')}>Complete</Button><Button variant="outline" disabled={busy} onClick={() => void followup('delete')}>Dismiss</Button></div><label className="block text-sm">{selected.suggestion ? 'Snooze until' : 'Reschedule to'}<Input type="date" value={newDate} onChange={e => setNewDate(e.target.value)} /></label><Button variant="outline" disabled={busy || !newDate} onClick={() => void followup('reschedule')}>{selected.suggestion ? 'Snooze' : 'Reschedule'}</Button></>}{selected.contactId && <Button variant="outline" onClick={() => onOpenContact(selected.contactId!)}>Open contact</Button>}</div> : selected && <div className="space-y-5">
+      {selected?.type === 'followup' ? <div className="space-y-4">{can('followups.manage') && <><div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void followup('complete')}>Done</Button>{selected.suggestion ? <Button variant="outline" disabled={busy} onClick={() => void followup('delete')}>Dismiss suggestion</Button> : <Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete reminder</Button>}</div><label className="block text-sm">{selected.suggestion ? 'Snooze until' : 'Reschedule to'}<Input type="date" value={newDate} onChange={e => setNewDate(e.target.value)} /></label><Button variant="outline" disabled={busy || !newDate} onClick={() => void followup('reschedule')}>{selected.suggestion ? 'Snooze' : 'Reschedule'}</Button></>}{selected.contactId && <Button variant="outline" onClick={() => onOpenContact(selected.contactId!)}>Open contact</Button>}</div> : selected && <div className="space-y-5">
         {holiday && <p className="whitespace-pre-wrap text-sm">{holiday.description}<br />{holiday.verification && `Verification: ${holiday.verification}`}</p>}
         {can('drafts.manage') && <div className="flex flex-wrap gap-2">{selected.status === 'open' ? <><Button disabled={busy || Boolean(data.error)} onClick={() => void outcome('handled')}>Mark handled</Button><Button disabled={busy || Boolean(data.error)} variant="outline" onClick={() => void outcome('no_action')}>No action needed</Button></> : <><span>{selected.status === 'handled' ? 'Handled' : 'No action needed'}</span><Button variant="outline" disabled={busy || Boolean(data.error)} onClick={() => void outcome('open')}>Reopen</Button></>}</div>}
         {selected.type === 'holiday' && <label className="block text-sm">Recipient<select className="mt-1 w-full rounded border p-2" value={recipient} onChange={e => setRecipient(e.target.value)}><option value="">Choose a contact</option>{contacts.map(c => <option key={c.id} value={c.id}>{c.name}{c.organization ? ` · ${c.organization}` : ''}</option>)}</select></label>}
@@ -90,5 +92,11 @@ export function CalendarModule({ contacts, data, month, onMonthChange, onOpenSet
     </DialogContent></Dialog>
     <MessageGenerator holiday={holiday ?? null} contacts={contacts} open={generator} onOpenChange={setGenerator} serverConfigured={ai.configured} model={ai.model} onOpenSettings={onOpenSettings} />
     <MessageHistory open={history} onOpenChange={setHistory} contacts={contacts} serverConfigured={ai.configured} />
+    <AlertDialog open={confirmDelete} onOpenChange={value => { if (!busy) setConfirmDelete(value); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader><AlertDialogTitle>Delete this reminder?</AlertDialogTitle><AlertDialogDescription>The planned follow-up{contact ? ` for ${contact.name}` : ''} is removed from every copy. Nothing is deleted until you confirm.</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogFooter><AlertDialogCancel className="h-11" disabled={busy}>Keep reminder</AlertDialogCancel><AlertDialogAction className="h-11" variant="destructive" disabled={busy} onClick={event => { event.preventDefault(); setConfirmDelete(false); void followup('delete'); }}>Delete reminder</AlertDialogAction></AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </section>;
 }

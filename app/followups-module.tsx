@@ -6,6 +6,7 @@ import { CalendarClock, Check, ChevronDown, Clock3, Plus, X } from "lucide-react
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useAuth } from "./auth-context";
 import { MeetingListsWorkspace } from "./meeting-lists";
 
@@ -28,6 +29,7 @@ export function FollowupsModule({ contacts, onOpenContact, onAddMeetingNotes }: 
   const [data, setData] = useState<Followups | null>(null);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; contact: Contact } | null>(null);
   const [contactId, setContactId] = useState("");
   const [contactQuery, setContactQuery] = useState("");
   const [title, setTitle] = useState("");
@@ -122,9 +124,11 @@ export function FollowupsModule({ contacts, onOpenContact, onAddMeetingNotes }: 
     <div className="followup-card-head"><div><span className="followup-kind">{entry.kind === "action" ? "Planned action" : "Reconnect suggestion"}</span><h3>{entry.contact.name}</h3><p>{entry.contact.organization || "Contact"}</p></div><span className={`followup-date ${data && entry.due_date < data.today ? "overdue" : ""}`}>{entry.due_date < (data?.today || "") ? "Overdue · " : "Due · "}{readableDate(entry.due_date)}</span></div>
     <strong className="followup-next">{entry.title}</strong><p className="followup-reason">{entry.reason}</p>
     {entry.last_meeting && <div className="followup-meeting"><span>Last meeting · {readableDate(entry.last_meeting.date)}</span><p>{entry.last_meeting.insights}</p></div>}
-    <div className="followup-actions"><Button size="sm" variant="outline" onClick={() => onOpenContact(entry.contact_id)}>Contact details</Button>
-      {can("followups.manage") && <><Button size="sm" onClick={() => void mutate(entry.kind === "action" ? { type: "complete", id: entry.id } : { type: "complete-suggestion", contact_id: entry.contact_id }, "Follow-up completed", entry.id)} disabled={busy}><Check />Done</Button><Button size="sm" variant="outline" onClick={() => { setEditingDate(editingDate === entry.id ? "" : entry.id); setNewDate(entry.kind === "suggestion" ? tomorrow(data?.today || bakuToday()) : data?.today || bakuToday()); }} disabled={busy}><Clock3 />{entry.kind === "action" ? "Set date" : "Snooze"}</Button>
-        <Button size="sm" variant="ghost" onClick={() => void mutate(entry.kind === "action" ? { type: "delete", id: entry.id } : { type: "dismiss-suggestion", contact_id: entry.contact_id }, "Reminder dismissed", entry.id)} disabled={busy}><X />Discard</Button>
+    <div className="followup-actions"><Button size="sm" variant="outline" onClick={() => onOpenContact(entry.contact_id)}>Open contact</Button>
+      {can("followups.manage") && <><Button size="sm" onClick={() => void mutate(entry.kind === "action" ? { type: "complete", id: entry.id } : { type: "complete-suggestion", contact_id: entry.contact_id }, "Follow-up completed", entry.id)} disabled={busy}><Check />Done</Button><Button size="sm" variant="outline" onClick={() => { setEditingDate(editingDate === entry.id ? "" : entry.id); setNewDate(entry.kind === "suggestion" ? tomorrow(data?.today || bakuToday()) : data?.today || bakuToday()); }} disabled={busy}><Clock3 />{entry.kind === "action" ? "Reschedule" : "Snooze"}</Button>
+        {entry.kind === "action"
+          ? <Button size="sm" variant="ghost" onClick={() => setConfirmDelete({ id: entry.id, contact: entry.contact })} disabled={busy}><X />Delete reminder</Button>
+          : <Button size="sm" variant="ghost" onClick={() => void mutate({ type: "dismiss-suggestion", contact_id: entry.contact_id }, "Suggestion dismissed", entry.id)} disabled={busy}><X />Dismiss suggestion</Button>}
         {entry.kind === "suggestion" && <Button size="sm" variant="ghost" onClick={() => { setEditingCadence(editingCadence === entry.id ? "" : entry.id); setCadenceDays(data?.settings[entry.contact_id]?.cadence_days || 30); }} disabled={busy}>Cadence</Button>}</>}
     </div>
     {editingDate === entry.id && <div className="followup-inline"><Input type="date" min={entry.kind === "suggestion" ? tomorrow(data?.today || bakuToday()) : undefined} aria-label="New follow-up date" value={newDate} onChange={(event) => setNewDate(event.target.value)} /><Button size="sm" disabled={busy || !newDate} onClick={() => void mutate(entry.kind === "action" ? { type: "reschedule", id: entry.id, due_date: newDate } : { type: "snooze-suggestion", contact_id: entry.contact_id, due_date: newDate }, "Date saved")}>Save date</Button></div>}
@@ -138,5 +142,11 @@ export function FollowupsModule({ contacts, onOpenContact, onAddMeetingNotes }: 
     {can("followups.manage") && <section className="followup-create"><div><h2>Set a next step</h2><p>Choose a person and a date. Your assistant will see the same queue.</p></div><div className="followup-form"><div className="followup-contact-picker"><Input value={contactQuery} onChange={(event) => { setContactQuery(event.target.value); setContactId(""); }} placeholder="Find a contact…" aria-label="Find a contact" />{matches.length > 0 && !selected && <div className="followup-matches">{matches.map((contact) => <button key={contact.id} onClick={() => { setContactId(contact.id); setContactQuery(contact.name); }}>{contact.name}{contact.organization ? ` · ${contact.organization}` : ""}</button>)}</div>}</div><Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} placeholder="Next step, e.g. ask about the proposal" aria-label="Next step" /><Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} aria-label="Due date" /><Button disabled={busy || !selected || !title.trim() || !dueDate} onClick={() => { void mutate({ type: "create", contact_id: contactId, title: title.trim(), due_date: dueDate }, "Follow-up added").then((saved) => { if (saved) { setTitle(""); setContactId(""); setContactQuery(""); } }); }}><Plus />Add follow-up</Button></div></section>}
     <section className="followup-list"><div className="followup-section-head"><div><h2>This week</h2><p>Overdue items stay here until completed or rescheduled.</p></div>{due.length > 10 && <Button size="sm" variant="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${due.length}`}<ChevronDown /></Button>}</div>{!data ? <div className="followup-empty">{loadError ? <>{loadError} <Button size="sm" variant="outline" onClick={() => void load().catch(() => setLoadError("Follow-ups could not be loaded."))}>Retry</Button></> : "Loading follow-ups…"}</div> : due.length ? <div className="followup-grid">{(showAll ? due : due.slice(0, 10)).map(renderEntry)}</div> : <p className="followup-empty">Nothing due this week. Set a next step above or log a meeting with a Net contact.</p>}</section>
     {upcoming.length > 0 && <section className="followup-list"><div className="followup-section-head"><div><h2>Coming up</h2><p>Scheduled beyond this week.</p></div></div><div className="followup-grid">{upcoming.slice(0, showAll ? undefined : 10).map(renderEntry)}</div>{upcoming.length > 10 && <Button size="sm" variant="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${upcoming.length}`}</Button>}</section>}
+    <AlertDialog open={confirmDelete !== null} onOpenChange={(value) => { if (!value && !busy) setConfirmDelete(null); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader><AlertDialogTitle>Delete this reminder?</AlertDialogTitle><AlertDialogDescription>The planned follow-up for {confirmDelete?.contact.name ?? "this contact"} is removed from every copy. Nothing is deleted until you confirm.</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogFooter><AlertDialogCancel className="h-11" disabled={busy}>Keep reminder</AlertDialogCancel><AlertDialogAction className="h-11" variant="destructive" disabled={busy} onClick={(event) => { event.preventDefault(); const pending = confirmDelete; setConfirmDelete(null); if (pending) void mutate({ type: "delete", id: pending.id }, "Reminder deleted", pending.id); }}>Delete reminder</AlertDialogAction></AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </main>;
 }
