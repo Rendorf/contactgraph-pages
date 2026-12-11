@@ -75,6 +75,7 @@ next-env.d.ts
 !/app/today-module.tsx
 !/app/more-module.tsx
 !/app/contact-timeline.tsx
+!/app/contact-edits.ts
 !/app/contact-graph.tsx
 !/app/holiday-module.tsx
 !/app/canva-module.tsx

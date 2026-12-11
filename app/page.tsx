@@ -9,6 +9,7 @@ import {
 import { toast } from "sonner";
 import { ContactGraph } from "./contact-graph";
 import { CalendarModule } from "./calendar-module";
+import { contactJson, hasUnsavedEdits } from "./contact-edits";
 import { useCalendarData } from "./calendar-data";
 import { attentionCount, todayInBaku } from "./calendar-model";
 import { CanvaModule } from "./canva-module";
@@ -111,10 +112,6 @@ const contactSearchText = (contact: Contact) => normalize([
   ...(contact.labels ?? []), ...(contact.emails ?? []).map((item) => item.address),
   ...(contact.phones ?? []).map((item) => item.number),
 ].join(" "));
-const contactJson = (contact: Contact) => {
-  const { photo_url: _photoUrl, ...fields } = contact;
-  return JSON.stringify(fields, null, 2);
-};
 
 const mergeContactDraft = (contacts: Contact[], targetId: string): Contact => {
   const base = structuredClone(contacts.find((contact) => contact.id === targetId) ?? contacts[0]);
@@ -159,6 +156,17 @@ function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggesti
   const [deleting, setDeleting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [messageHistoryVersion, setMessageHistoryVersion] = useState(0);
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const dirty = hasUnsavedEdits(contact, draft);
+  useEffect(() => {
+    if (!open || !dirty) return;
+    // The browser's own leave-page warning while edits are unsaved (B-052); returnValue is what older browsers read.
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [open, dirty]);
+  /** Runs `next` at once when nothing would be lost; otherwise asks Save, Discard or Keep editing first. */
+  const leave = (next: () => void) => { if (dirty && !saving) setPendingLeave(() => next); else next(); };
 
   const update = (field: string, value: unknown) => setDraft((current) => {
     if (!current) return current;
@@ -186,18 +194,30 @@ function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggesti
     }
   };
   const save = async () => {
-    if (!draft) return;
+    if (!draft) return false;
     setSaveError("");
-    if (!validBirthday(String(draft.birthday ?? ""))) { setSaveError("Enter a valid birthday as YYYY-MM-DD or MM-DD without a year."); return; }
+    if (!validBirthday(String(draft.birthday ?? ""))) { setSaveError("Enter a valid birthday as YYYY-MM-DD or MM-DD without a year."); return false; }
     setSaving(true);
     try {
       await onSave(draft);
       onOpenChange(false);
+      return true;
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not save this contact.");
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+  const saveAndLeave = async () => {
+    const next = pendingLeave;
+    setPendingLeave(null);
+    if (await save() && next) next();
+  };
+  const discardAndLeave = () => {
+    const next = pendingLeave;
+    setPendingLeave(null);
+    next?.();
   };
   const saveOnThisDevice = async () => {
     if (!draft || import.meta.env.MODE !== "firebase-pages") return;
@@ -227,7 +247,7 @@ function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggesti
   };
 
   return <>
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(value) => value ? onOpenChange(true) : leave(() => onOpenChange(false))}>
       <SheetContent className="contact-profile-sheet w-full gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <SheetHeader className="contact-profile-header px-5 py-5 pr-14">
           <SheetTitle className="text-xl tracking-[-0.02em]">{isNew ? "Add contact" : designPreview.enabled ? "Contact profile" : "Edit contact"}</SheetTitle>
@@ -249,7 +269,7 @@ function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggesti
           {(!designPreview.enabled || isNew || editorTab === "edit") && <>
           {!isNew && can("followups.view") && <section className="editor-section"><div className="contact-history-heading"><h3>Follow-up reminders</h3><span>Choose when this contact should appear in Follow-ups</span></div><ContactFollowupReminders contactId={draft.id} /></section>}
           {!isNew && can("meetings.view") && <section className="editor-section"><div className="contact-history-heading"><h3>Meeting notes</h3><span>Add a dated note or review past meetings</span></div><ContactMeetingHistory contactId={draft.id} contacts={contacts} /></section>}
-          {!isNew && can("connections.view") && can("contacts.view") && <section className="editor-section"><div className="contact-history-heading"><h3>Connections</h3><span>People this contact knows, shown in Graph view → People</span></div><ContactConnections contactId={draft.id} contacts={contacts} onOpenContact={onOpenContact} /></section>}
+          {!isNew && can("connections.view") && can("contacts.view") && <section className="editor-section"><div className="contact-history-heading"><h3>Connections</h3><span>People this contact knows, shown in Graph view → People</span></div><ContactConnections contactId={draft.id} contacts={contacts} onOpenContact={(id) => leave(() => onOpenContact?.(id))} /></section>}
           {!offline && !isNew && can("osint.view") && <ContactOsintHistory contactId={draft.id} open={open} />}
           {!isNew && (draft.positions?.length ?? 0) > 0 && <section className="editor-section"><h3>Confirmed position history</h3><div className="mt-3 space-y-3">{draft.positions?.map(position => <div key={position.id} className="rounded-lg border bg-white p-3 text-sm"><strong>{position.title}</strong><span className="ml-2 text-[#647985]">{position.organization}</span><small className="mt-1 block text-[#71858f]">{position.period} · confirmed {new Date(position.confirmed_at).toLocaleDateString()}</small><a className="mt-1 block text-[#12646a] underline" href={position.source_url} target="_blank" rel="noopener noreferrer">Source</a></div>)}</div></section>}
           {(can("contacts.edit") || (isNew && can("contacts.create"))) && <section className="editor-section">
@@ -310,10 +330,20 @@ function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggesti
         <div className="contact-profile-footer flex gap-3 px-5 py-4 sm:px-7">
           {!isNew && can("contacts.delete") && <Button variant="outline" className="h-11 text-[#b52e3c] hover:bg-[#fff1f2] hover:text-[#a11e2c]" onClick={() => setDeleteOpen(true)} disabled={!draft || saving}><Trash2 /><span className="hidden sm:inline">Delete</span></Button>}
           {(!designPreview.enabled || isNew || editorTab === "edit") && (can("contacts.edit") || can("tags.edit") || (isNew && can("contacts.create"))) && <Button className="h-11 flex-1" onClick={save} disabled={!draft || !draft.name.trim() || saving}>{saving ? "Saving…" : isNew ? "Add contact" : "Save changes"}</Button>}
-          <Button className="h-11" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button className="h-11" variant="outline" onClick={() => leave(() => onOpenChange(false))}>Cancel</Button>
         </div>
       </SheetContent>
     </Sheet>
+    <AlertDialog open={pendingLeave !== null} onOpenChange={(value) => { if (!value && !saving) setPendingLeave(null); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader><AlertDialogTitle>Save your changes?</AlertDialogTitle><AlertDialogDescription>{isNew ? "This new contact is not saved yet." : `Your edits to ${draft?.name?.trim() || "this contact"} are not saved.`} Save them, discard them, or keep editing.</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel className="h-11" disabled={saving}>Keep editing</AlertDialogCancel>
+          <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={discardAndLeave}>Discard</Button>
+          {(can("contacts.edit") || can("tags.edit") || (isNew && can("contacts.create"))) && <AlertDialogAction className="h-11" disabled={saving || !draft?.name.trim()} onClick={(event) => { event.preventDefault(); void saveAndLeave(); }}>{saving ? "Saving…" : "Save"}</AlertDialogAction>}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Delete {contact?.name}?</AlertDialogTitle><AlertDialogDescription>This removes the contact from DuckDB and all generated exports. The previous record remains in the database change history.</AlertDialogDescription></AlertDialogHeader>
