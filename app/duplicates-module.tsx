@@ -1,5 +1,5 @@
 "use client";
-import { normalizeSearch } from "./search";
+import { normalizeSearch, searchMatches } from "./search";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ChevronRight, Copy, GitMerge, Mail, Phone, Search, Trash2, UsersRound } from "lucide-react";
@@ -108,7 +108,7 @@ export function DuplicatesModule({ contacts, onOpenContact, onMerge, onDelete }:
   const pairs = useMemo(() => findDuplicatePairs(contacts), [contacts]);
   const shownPairs = useMemo(() => {
     const needle = normalizeSearch(query);
-    return pairs.filter(({ first, second, reasons }) => !needle || normalizeSearch(`${first.name} ${first.organization ?? ""} ${second.name} ${second.organization ?? ""} ${[...reasons].join(" ")}`).includes(needle));
+    return pairs.filter(({ first, second, reasons }) => !needle || searchMatches(`${first.name} ${first.organization ?? ""} ${second.name} ${second.organization ?? ""} ${[...reasons].join(" ")}`, query));
   }, [pairs, query]);
   const confirmDelete = async () => {
     if (!deleteTargets.length || !deletePair) return;

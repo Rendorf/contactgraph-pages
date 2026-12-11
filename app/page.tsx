@@ -1,5 +1,5 @@
 "use client";
-import { normalizeSearch, searchRank } from "./search";
+import { normalizeSearch, searchMatches, searchRank } from "./search";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -107,11 +107,11 @@ const validBirthday = (birthday: string) => {
   const parsed = new Date(Date.UTC(year, month - 1, day));
   return parsed.getUTCFullYear() === year && parsed.getUTCMonth() + 1 === month && parsed.getUTCDate() === day;
 };
-const contactSearchText = (contact: Contact) => normalize([
+const contactSearchText = (contact: Contact) => [
   contact.name, contact.nickname, contact.organization, contact.role, contact.category, contact.interaction_type,
   ...(contact.labels ?? []), ...(contact.emails ?? []).map((item) => item.address),
   ...(contact.phones ?? []).map((item) => item.number),
-].join(" "));
+].join(" ");
 
 const mergeContactDraft = (contacts: Contact[], targetId: string): Contact => {
   const base = structuredClone(contacts.find((contact) => contact.id === targetId) ?? contacts[0]);
@@ -679,7 +679,7 @@ export default function Home() {
   const positionSuggestions = useMemo(() => [...new Set(contacts.map((contact) => contact.role?.trim()).filter((position): position is string => Boolean(position)))].sort((a, b) => a.localeCompare(b)), [contacts]);
   const matchingContacts = useMemo(() => {
     const needle = normalize(query.trim());
-    return contacts.filter((contact) => (!needle || contactSearchText(contact).includes(needle))
+    return contacts.filter((contact) => (!needle || searchMatches(contactSearchText(contact), query))
       && (!selectedPositions.length || selectedPositions.includes(contact.role?.trim() ?? ""))
       && (!selectedOrganizations.length || selectedOrganizations.includes(contact.organization?.trim() ?? ""))
       && selectedTags.every((tag) => (contact.labels ?? []).includes(tag)))
@@ -698,7 +698,7 @@ export default function Home() {
   const mergeDialogContacts = mergeSelection ?? selectedContacts;
   const mergePickerResults = useMemo(() => {
     const needle = normalize(mergePickerQuery.trim());
-    return contacts.filter((contact) => contact.id !== mergePickerContact?.id && (!needle || contactSearchText(contact).includes(needle)))
+    return contacts.filter((contact) => contact.id !== mergePickerContact?.id && (!needle || searchMatches(contactSearchText(contact), mergePickerQuery)))
       .sort((a, b) => searchRank(a.name, mergePickerQuery) - searchRank(b.name, mergePickerQuery)).slice(0, 100);
   }, [contacts, mergePickerContact, mergePickerQuery]);
 
@@ -880,7 +880,7 @@ export default function Home() {
       name: "search_contacts", title: "Search contacts", description: "Search contacts by name, organization, email, phone, or tag.",
       inputSchema: { type: "object", properties: { query: { type: "string" }, tags: { type: "array", items: { type: "string" } } }, additionalProperties: false },
       annotations: { readOnlyHint: true, untrustedContentHint: true },
-      execute(input: unknown) { const value = input as { query?: string; tags?: string[] }; const needle = normalize(value.query?.trim()); const tags = Array.isArray(value.tags) ? value.tags : []; return contacts.filter((item) => (!needle || contactSearchText(item).includes(needle)) && tags.every((tag) => (item.labels ?? []).includes(tag))).slice(0, 50); },
+      execute(input: unknown) { const value = input as { query?: string; tags?: string[] }; const needle = normalize(value.query?.trim()); const tags = Array.isArray(value.tags) ? value.tags : []; return contacts.filter((item) => (!needle || searchMatches(contactSearchText(item), value.query)) && tags.every((tag) => (item.labels ?? []).includes(tag))).slice(0, 50); },
     }, { signal: lifecycle.signal })).catch(() => undefined);
     void Promise.resolve(modelContext.registerTool({
       name: "update_contact", title: "Update contact", description: "Save a complete updated contact record using its existing id.",

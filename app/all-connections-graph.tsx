@@ -14,7 +14,7 @@ import {
 import { fetchLinks, LINKS_EVENT, type ContactLink } from "./contact-connections";
 import { GRAPH_HEIGHT as HEIGHT, GRAPH_WIDTH as WIDTH, graphForceLayout } from "./graph-force-layout";
 import { GraphZoomControls, useGraphZoom } from "./graph-zoom";
-import { normalizeSearch, searchRank } from "./search";
+import { normalizeSearch, searchMatches, searchRank } from "./search";
 
 const NODE_LIMIT = 180;
 const NAME_LIMIT = 55;
@@ -72,7 +72,7 @@ export function AllConnectionsGraph({ contacts, onSelectContact, modeSwitch }: {
   const matches = useMemo(() => {
     const needle = normalizeSearch(query.trim());
     if (!needle) return [];
-    return model.nodes.filter((node) => normalizeSearch(`${node.label} ${node.description} ${kindLabel(node)}`).includes(needle))
+    return model.nodes.filter((node) => searchMatches(`${node.label} ${node.description} ${kindLabel(node)}`, query))
       .sort((a, b) => searchRank(a.label, query) - searchRank(b.label, query) || b.count - a.count || a.label.localeCompare(b.label))
       .slice(0, 10);
   }, [model.nodes, query]);

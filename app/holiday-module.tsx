@@ -1,5 +1,5 @@
 "use client";
-import { normalizeSearch, searchRank } from "./search";
+import { normalizeSearch, searchMatches, searchRank } from "./search";
 
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, Copy, History, KeyRound, Languages, Mail, Phone, RefreshCw, Save, Search, Send, Sparkles, Trash2, Undo2, UsersRound, X } from "lucide-react";
@@ -108,8 +108,8 @@ export function MessageGenerator({ holiday, contacts, open, onOpenChange, server
     const needle = normalizeSearch(recipientQuery);
     return contacts.filter((contact) => {
       const matchesTag = !recipientTag || (contact.labels ?? []).includes(recipientTag);
-      const searchable = normalizeSearch([contact.name, contact.organization, contact.role, ...(contact.labels ?? []), ...(contact.emails ?? []).map((item) => item.address), ...(contact.phones ?? []).map((item) => item.number)].join(" "));
-      return matchesTag && (!needle || searchable.includes(needle));
+      const searchable = [contact.name, contact.organization, contact.role, ...(contact.labels ?? []), ...(contact.emails ?? []).map((item) => item.address), ...(contact.phones ?? []).map((item) => item.number)].join(" ");
+      return matchesTag && (!needle || searchMatches(searchable, recipientQuery));
     }).sort((a, b) => searchRank(a.name, recipientQuery) - searchRank(b.name, recipientQuery));
   }, [contacts, recipientQuery, recipientTag]);
   // B-023: consent to send notes is per request and per recipient set. It is stored with the key of the dialog state, holiday and recipients it was given for, so it reads as false as soon as the dialog reopens, the holiday changes, or a recipient is added or removed.
@@ -260,7 +260,7 @@ export function MessageHistory({ open, onOpenChange, contacts, serverConfigured 
   const filteredMessages = useMemo(() => {
     const needle = normalizeSearch(query);
     if (!needle) return messages;
-    return messages.filter((message) => normalizeSearch(`${message.contact_name ?? ""} ${message.holiday_title ?? ""} ${message.language} ${message.content}`).includes(needle));
+    return messages.filter((message) => searchMatches(`${message.contact_name ?? ""} ${message.holiday_title ?? ""} ${message.language} ${message.content}`, query));
   }, [messages, query]);
   const editMessage = (message: GeneratedMessage, content: string) => {
     setMessages((current) => current.map((item) => item.sequence === message.sequence ? { ...item, content } : item));

@@ -5,7 +5,7 @@ import { CalendarPlus, Check, Clock3, ListPlus, Pencil, Trash2, UserPlus, UsersR
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { normalizeSearch, searchRank } from "./search";
+import { searchMatches, searchRank } from "./search";
 import { useAuth } from "./auth-context";
 
 export type MeetingList = { id: string; name: string; cadence_days: number; revision?: number };
@@ -71,7 +71,7 @@ export function MeetingListsWorkspace({ contacts, onOpenContact, onAddMeetingNot
   const selectedList = data.lists.find((item) => item.id === activeList);
   const members = data.members.filter((item) => selected === "all" || item.list_id === selected);
   const memberIds = useMemo(() => new Set(data.members.filter((item) => item.list_id === activeList).map((item) => item.contact_id)), [activeList, data.members]);
-  const matches = useMemo(() => query.trim().length > 1 ? contacts.filter((item) => !memberIds.has(item.id) && normalizeSearch(`${item.name} ${item.organization || ""}`).includes(normalizeSearch(query))).sort((a, b) => searchRank(a.name, query) - searchRank(b.name, query)).slice(0, 8) : [], [contacts, memberIds, query]);
+  const matches = useMemo(() => query.trim().length > 1 ? contacts.filter((item) => !memberIds.has(item.id) && searchMatches(`${item.name} ${item.organization || ""}`, query)).sort((a, b) => searchRank(a.name, query) - searchRank(b.name, query)).slice(0, 8) : [], [contacts, memberIds, query]);
   const create = () => void mutate({ type: "create-list", name, cadence_days: cadence }, "Meeting list created").then(() => { setName(""); setCadence(30); }).catch((error) => toast.error(error.message));
   const beginNewList = () => { setActiveList(""); setName(""); setCadence(30); setQuery(""); setPendingContactIds(new Set()); };
   const togglePending = (contactId: string) => setPendingContactIds((current) => { const next = new Set(current); if (next.has(contactId)) next.delete(contactId); else next.add(contactId); return next; });

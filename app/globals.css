@@ -97,7 +97,7 @@ button { cursor:pointer; }
 .contact-selector input:focus-visible + span { outline:3px solid rgb(18 164 174 / 25%); outline-offset:2px; }
 .contact-card:has(.contact-selector) .contact-card-main { padding-right:1.6rem; }
 .contact-card-main { display:flex; align-items:center; gap:.85rem; width:100%; text-align:left; }
-.contact-card-main h2 { overflow:hidden; margin:0; text-overflow:ellipsis; white-space:nowrap; font-size:.9rem; font-weight:700; letter-spacing:-.015em; }
+.contact-card-main h2 { overflow:hidden; margin:0; overflow-wrap:anywhere; white-space:normal; font-size:.9rem; font-weight:700; letter-spacing:-.015em; }
 .contact-card-main p { overflow:hidden; margin:.22rem 0 0; color:#627985; text-overflow:ellipsis; white-space:nowrap; font-size:.73rem; }
 .edit-glyph { width:.95rem; flex:none; color:#88a0aa; opacity:.25; transition:opacity .15s; }
 .contact-card:hover .edit-glyph,.contact-card-main:focus-visible .edit-glyph { opacity:1; }

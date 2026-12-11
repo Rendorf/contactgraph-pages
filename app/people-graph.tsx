@@ -8,7 +8,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { fetchLinks, LINKS_EVENT, type ContactLink } from "./contact-connections";
 import { GRAPH_CENTER as CENTER, GRAPH_HEIGHT as HEIGHT, GRAPH_WIDTH as WIDTH, graphForceLayout as forceLayout } from "./graph-force-layout";
 import { GraphZoomControls, useGraphZoom } from "./graph-zoom";
-import { normalizeSearch, searchRank } from "./search";
+import { normalizeSearch, searchMatches, searchRank } from "./search";
 
 type PeopleContact = { id: string; name: string; organization?: string; role?: string; labels?: string[] };
 
@@ -104,7 +104,7 @@ export function PeopleGraph({ contacts, onSelectContact, modeSwitch }: { contact
   const matches = useMemo(() => {
     const needle = normalizeSearch(query.trim());
     if (!needle) return [];
-    return contacts.filter((contact) => normalizeSearch(`${contact.name} ${contact.organization ?? ""}`).includes(needle))
+    return contacts.filter((contact) => searchMatches(`${contact.name} ${contact.organization ?? ""}`, query))
       .sort((a, b) => searchRank(a.name, query) - searchRank(b.name, query) || (neighbours.get(b.id)?.size ?? 0) - (neighbours.get(a.id)?.size ?? 0)).slice(0, 8);
   }, [contacts, query, neighbours]);
 
