@@ -41,6 +41,10 @@ const self = model.validateProfile({ ...model.defaultProfile("self", "Synthetic 
     { id: "secret", label: "Synthetic private marker", group: "private", target: { direction: "max", percent: 10 }, weight: null }],
 }, "self");
 const family = model.validateProfile({ ...model.defaultProfile("family", "Synthetic Family"), id: "12345678", created_on: today }, "12345678");
+const familyEntries = model.entriesFor({ months: [
+  { profile_id: "12345678", month: "2025-03", days: { "02": model.validateDay({ symptoms: ["Cough"], doses: [{ time: "08:00", name: "Synthetic syrup" }] }) } },
+  { profile_id: "12345678", month: "2026-12", days: { "05": model.validateDay({ symptoms: ["Cough"], doses: [{ time: "", name: "Synthetic syrup" }] }) } },
+] }, "12345678");
 const entries = model.entriesFor({ months: [
   { profile_id: "self", month: "2025-12", days: { "07": model.validateDay({ score: 8, habits: ["run"] }) } },
   { profile_id: "self", month: "2026-12", days: {
@@ -50,7 +54,7 @@ const entries = model.entriesFor({ months: [
   } },
 ] }, "self");
 const years = [2025];
-const props = (profile, period = "30", showPrivate = false) => ({ profile, entries, today, period, years,
+const props = (profile, period = "30", showPrivate = false) => ({ profile, entries: profile.kind === "self" ? entries : familyEntries, today, period, years,
   onPeriod() {}, colorBy: profile.kind === "self" ? "score" : "unwell", onColorBy() {}, showPrivate, onPrivate() {}, onLog() {}, canManage: true,
 });
 
@@ -75,4 +79,19 @@ test("dashboard fallback keeps useful counts and hides private habits", () => {
   assert.match(summary(self, true), /Synthetic private marker/);
   assert.match(summary(family), /Illness episodes/);
   assert.deepEqual(ui.DashboardBoundary.getDerivedStateFromError(), { failed: true });
+});
+
+test("the spreadsheet's monthly figures table and year comparisons render for the chosen year", () => {
+  const thisYear = renderToStaticMarkup(React.createElement(ui.SelfDashboard, props(self, "30")));
+  assert.match(thisYear, /Month by month, 2026/);
+  assert.match(thisYear, /<tfoot>.*Total.*Average/s);
+  assert.match(thisYear, /Year comparison/);
+  assert.match(thisYear, /hl-legend/);
+  assert.doesNotMatch(thisYear, /Synthetic private marker/);
+  const earlier = renderToStaticMarkup(React.createElement(ui.SelfDashboard, props(self, "y2025", true)));
+  assert.match(earlier, /Month by month, 2025/);
+  assert.match(earlier, /Synthetic private marker/);
+  const familyHtml = renderToStaticMarkup(React.createElement(ui.FamilyDashboard, props(family, "year")));
+  assert.match(familyHtml, /Year comparison/);
+  assert.match(familyHtml, /Synthetic syrup/);
 });

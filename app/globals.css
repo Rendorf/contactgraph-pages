@@ -1635,6 +1635,21 @@ html[data-theme="dark"] .hl-score-grid button[aria-checked="true"],html[data-the
 .hl-chart .colband:is(:hover,:focus) .bar { fill:var(--brand-strong); }
 .hl-chart :is(.colband,.band):focus { outline:none; }
 .hl-chart :is(.colband,.band):focus-visible .hit { stroke:var(--ring); stroke-width:1.5; }
+/* Several series on one chart (B-118): six fixed hues, assigned in order, never cycled; the legend and end labels carry the names. */
+.hl-chart .line.s1 { stroke:var(--hl-s1); } .hl-chart .dot.s1 { fill:var(--hl-s1); } .hl-swatch.s1 { background:var(--hl-s1); }
+.hl-chart .line.s2 { stroke:var(--hl-s2); } .hl-chart .dot.s2 { fill:var(--hl-s2); } .hl-swatch.s2 { background:var(--hl-s2); }
+.hl-chart .line.s3 { stroke:var(--hl-s3); } .hl-chart .dot.s3 { fill:var(--hl-s3); } .hl-swatch.s3 { background:var(--hl-s3); }
+.hl-chart .line.s4 { stroke:var(--hl-s4); } .hl-chart .dot.s4 { fill:var(--hl-s4); } .hl-swatch.s4 { background:var(--hl-s4); }
+.hl-chart .line.s5 { stroke:var(--hl-s5); } .hl-chart .dot.s5 { fill:var(--hl-s5); } .hl-swatch.s5 { background:var(--hl-s5); }
+.hl-chart .line.s6 { stroke:var(--hl-s6); } .hl-chart .dot.s6 { fill:var(--hl-s6); } .hl-swatch.s6 { background:var(--hl-s6); }
+.hl-legend { display:flex; flex-wrap:wrap; gap:.25rem .8rem; margin:.45rem 0 0; padding:0; list-style:none; color:var(--muted-foreground); font-size:.72rem; font-weight:650; }
+.hl-legend li { display:inline-flex; align-items:center; gap:.35rem; }
+.hl-swatch { display:inline-block; width:.75rem; height:.22rem; border-radius:2px; }
+.hl-chart text.end { fill:var(--foreground); font-weight:700; }
+.hl-month-table { margin-top:.6rem; }
+.hl-month-table .hl-table :is(th,td):first-child { position:sticky; left:0; z-index:1; background:var(--card); }
+.hl-month-table .hl-table thead th:first-child { z-index:2; }
+.hl-table tfoot :is(th,td) { border-top:2px solid var(--hl-axis); border-bottom:0; font-weight:750; }
 .hl-hbars { display:grid; gap:.55rem; }
 .hl-hbars li { display:grid; grid-template-columns:minmax(0,7.5rem) 1fr 2.8rem; align-items:center; gap:.55rem; font-size:.8rem; }
 .hl-hbars .name { overflow:hidden; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }

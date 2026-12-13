@@ -7,15 +7,15 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { useAuth } from "./auth-context";
 import {
   FEVER, HEALTH_MAX_PROFILES, addDays, defaultProfile, entriesBetween, entriesFor, entryYears, episodes, firstLogged, formatCount, formatMinutes, habitCounter, habitShare, habitStreak,
-  isUnwell, isYearPeriod, maxTemp, ongoingEpisode, parseSleepText, percent, periodBuckets, periodRange, readHealthDay, shortDate, sleepAfter, slugForHabit, targetStatus,
-  validHealthDate, validateDay, weightedIndex, yearlyScores, yearlyShares,
+  isUnwell, isYearPeriod, maxTemp, medicineNames, monthlyCounts, monthlyDoseDays, monthlyTable, ongoingEpisode, parseSleepText, percent, periodBuckets, periodRange, readHealthDay, shortDate, sleepAfter, slugForHabit, targetStatus,
+  comparisonYears, validHealthDate, validateDay, weightedIndex, yearlyScores, yearlyShares,
   type HealthDay, type HealthDose, type HealthGroup, type HealthHabit, type HealthKind, type HealthPeriod, type HealthProfile, type HealthTemp, type HealthView,
 } from "./health-model";
 
 /* Private health log (B-104). Phone-first: one column below 760px of module width, two or three columns above. */
 
 type Contact = { id: string; name: string };
-type Table = { head: string[]; rows: string[][] };
+type Table = { head: string[]; rows: string[][]; foot?: string[][] };
 type SleepDraft = { total: string; deep: string; rem: string; score: string };
 type Draft = { score: number | null; supplements: string[]; habits: string[]; symptoms: string[]; note: string; sleep: SleepDraft; temps: HealthTemp[]; doses: HealthDose[] };
 type SaveResult = { pending?: boolean };
@@ -208,9 +208,75 @@ function LineChart({ values, labels, longs, width = 320, height = 110, format = 
   </svg>;
 }
 
-function DataTable({ head, rows }: Table) {
+function DataTable({ head, rows, foot }: Table) {
+  const cells = (row: string[]) => row.map((cell, column) => column ? <td key={column}>{cell}</td> : <th scope="row" key={column}>{cell}</th>);
   return <table className="hl-table"><thead><tr>{head.map((cell) => <th scope="col" key={cell}>{cell}</th>)}</tr></thead>
-    <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) => column ? <td key={column}>{cell}</td> : <th scope="row" key={column}>{cell}</th>)}</tr>)}</tbody></table>;
+    <tbody>{rows.map((row, index) => <tr key={index}>{cells(row)}</tr>)}</tbody>
+    {foot && foot.length > 0 && <tfoot>{foot.map((row, index) => <tr key={index}>{cells(row)}</tr>)}</tfoot>}</table>;
+}
+
+/* ---------- Several series on one chart (B-118): the spreadsheet's line charts ---------- */
+type Series = { label: string; values: Array<number | null> };
+const seriesClass = (index: number) => `s${(index % 6) + 1}`;
+
+function MultiLine({ series, labels, longs, width = 320, height = 130, format = (value: number) => String(value), unit = "", padRight = 48 }: {
+  series: Series[]; labels: string[]; longs: string[]; width?: number; height?: number; format?: (value: number) => string; unit?: string; padRight?: number;
+}) {
+  const top = 12, bottom = 14, left = 2, count = labels.length;
+  const real = series.flatMap((item) => item.values.filter((value): value is number => value != null));
+  if (!real.length || count === 0) return <p className="hl-hint">No data for this period.</p>;
+  const low = Math.min(0, ...real);
+  let high = Math.max(...real);
+  if (high === low) high = low + 1;
+  high += (high - low) * 0.12;
+  const inner = height - top - bottom;
+  const xs = (index: number) => left + (count === 1 ? 0 : (index * (width - left - padRight)) / (count - 1));
+  const ys = (value: number) => top + inner - ((value - low) / (high - low)) * inner;
+  const path = (values: Array<number | null>) => {
+    let line = "", segment: string[] = [];
+    const flush = () => { line += segment.map((point, index) => `${index ? "L" : "M"}${point}`).join(""); segment = []; };
+    values.forEach((value, index) => value == null ? flush() : segment.push(`${xs(index)},${ys(value)}`));
+    flush();
+    return line;
+  };
+  const bandWidth = count === 1 ? width : (width - left - padRight) / (count - 1);
+  // Direct labels at each line's end, nudged apart so up to six names stay readable; the legend repeats them.
+  const ends = series.map((item, index) => {
+    const last = item.values.reduce<number>((found, value, at) => value == null ? found : at, -1);
+    return last < 0 ? null : { index, x: xs(last), y: ys(item.values[last]!), label: item.label };
+  }).filter((item): item is { index: number; x: number; y: number; label: string } => item !== null).sort((a, b) => a.y - b.y);
+  for (let at = 1; at < ends.length; at++) if (ends[at].y - ends[at - 1].y < 9) ends[at].y = ends[at - 1].y + 9;
+  return <svg className="hl-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Line chart with ${series.length} lines, ${labels[0]} to ${labels[count - 1]}. Use the table for values.`}>
+    {low < 0 && <line className="grid" x1={0} x2={width - padRight} y1={ys(0)} y2={ys(0)} />}
+    {series.map((item, index) => <path key={index} className={`line ${seriesClass(index)}`} d={path(item.values)} />)}
+    {labels.map((_, at) => <g key={at} className="band" {...tipProps(series.map((item) => `${item.label} ${item.values[at] == null ? "–" : `${format(item.values[at]!)}${unit}`}`).join(" · "), longs[at], true)}>
+      <rect className="hit" x={xs(at) - bandWidth / 2} y={0} width={bandWidth} height={height} />
+      <line className="xh" x1={xs(at)} x2={xs(at)} y1={top} y2={top + inner} />
+      {series.map((item, index) => item.values[at] == null ? null : <circle key={index} className={`dot xd ${seriesClass(index)}`} cx={xs(at)} cy={ys(item.values[at]!)} r={3.5} />)}
+    </g>)}
+    {ends.map((end) => <text key={end.index} className="end" x={end.x + 7} y={end.y + 3}>{end.label.length > 9 ? `${end.label.slice(0, 8)}…` : end.label}</text>)}
+    <line className="base" x1={0} x2={width - padRight} y1={top + inner} y2={top + inner} />
+    <text x={1} y={height - 2}>{labels[0]}</text><text x={width - padRight} y={height - 2} textAnchor="end">{labels[count - 1]}</text>
+  </svg>;
+}
+
+function Legend({ items }: { items: string[] }) {
+  return <ul className="hl-legend" aria-label="Lines">{items.map((label, index) => <li key={`${index}-${label}`}><span className={`hl-swatch ${seriesClass(index)}`} aria-hidden="true" />{label}</li>)}</ul>;
+}
+
+/** One line per year over the twelve months, for one habit or medicine chosen from chips (the spreadsheet's "Year comparison" chart). */
+function YearComparisonCard({ title, sub, options, initial, years, series, format = formatCount, unit = " days" }: {
+  title: string; sub: string; options: Array<[string, string]>; initial?: string; years: number[]; series: (id: string, year: number) => number[]; format?: (value: number) => string; unit?: string;
+}) {
+  const [pick, setPick] = useState(initial ?? options[0]?.[0] ?? "");
+  const active = options.some(([value]) => value === pick) ? pick : options[0]?.[0] ?? "";
+  const lines: Series[] = years.map((year) => { const values = series(active, year); return { label: String(year), values: [...values, ...Array<null>(12 - values.length).fill(null)] }; });
+  const name = options.find(([value]) => value === active)?.[1] ?? "";
+  return <Card title={title} sub={sub} wide table={{ head: ["Month", ...years.map(String)], rows: MONTHS.map((month, index) => [month, ...lines.map((line) => line.values[index] == null ? "–" : format(line.values[index]!))]) }}>
+    {options.length > 1 && <ColorByFilter options={options} value={active} onChange={setPick} />}
+    <MultiLine series={lines} labels={MONTHS} longs={MONTHS.map((month) => `${month}, ${name}`)} format={format} unit={unit} />
+    <Legend items={lines.map((line) => line.label)} />
+  </Card>;
 }
 
 class ChartBoundary extends Component<{ table?: Table | null; children: ReactNode }, { failed: boolean }> {
@@ -687,6 +753,26 @@ function SelfDashboard({ profile, entries, today, period, years: pastYears, onPe
   const scoreYears = yearlyScores(entries, today);
   const years = [...new Set([...scoreYears.map((point) => point.year), ...yearly.flatMap((item) => item.points.map((point) => point.year))])].sort();
   const colorOptions: Array<[string, string]> = [["score", "Wellbeing"], ["unwell", "Unwell"], ...featured.slice(0, 3).map((habit): [string, string] => [`habit:${habit.id}`, habit.label])];
+  // The spreadsheet's "Analysis" table and charts (B-118): weighted habits first, then other habits logged that year, at most eight columns.
+  const tableYear = /^y\d{4}$/.test(period) ? Number(period.slice(1)) : Number(today.slice(0, 4));
+  const earlierYear = tableYear !== Number(today.slice(0, 4));
+  const yearRows = entriesBetween(entries, `${tableYear}-01-01`, `${tableYear}-12-31`);
+  const pool = profile.habits.filter((habit) => showPrivate || habit.group !== "private");
+  const tableHabits = [...pool.filter((habit) => habit.weight !== null), ...pool.filter((habit) => habit.weight === null && habitShare(yearRows, habit.id, profile.habits).count > 0)].slice(0, 8);
+  const monthly = monthlyTable(entries, tableHabits, weighted, profile.habits, tableYear, today);
+  const monthLines = (monthly.columns.some((column) => column.habit.weight !== null) ? monthly.columns.filter((column) => column.habit.weight !== null) : monthly.columns).slice(0, 6);
+  const monthLabels = monthly.months.map((cell) => cell.label), monthLongs = monthly.months.map((cell) => cell.long);
+  const indexText = (value: number | null) => value == null ? "–" : value.toFixed(1);
+  const monthTable: Table = {
+    head: ["Month", ...monthly.columns.map((column) => column.habit.label), ...(weighted.length ? ["Index"] : [])],
+    rows: monthly.months.map((cell, index) => [cell.long, ...monthly.columns.map((column) => formatCount(column.values[index])), ...(weighted.length ? [indexText(monthly.index[index])] : [])]),
+    foot: [["Total", ...monthly.columns.map((column) => formatCount(column.total)), ...(weighted.length ? [indexText(monthly.indexTotal)] : [])],
+      ["Average", ...monthly.columns.map((column) => formatCount(column.average)), ...(weighted.length ? [indexText(monthly.indexAverage)] : [])]],
+  };
+  const compareYears = comparisonYears(entries);
+  const compareOptions: Array<[string, string]> = tableHabits.map((habit) => [habit.id, habit.label]);
+  // Opens on the habit with the most days that year, as the spreadsheet compares its most frequent habit across years.
+  const compareInitial = monthly.columns.reduce<typeof monthly.columns[number] | null>((top, column) => !top || column.total > top.total ? column : top, null)?.habit.id;
   const activeColor = colorOptions.some(([value]) => value === colorBy) ? colorBy : "score";
   const heatRows: string[][] = [];
   for (let date = range.to; date >= range.from && heatRows.length < 400; date = addDays(date, -1)) {
@@ -740,6 +826,13 @@ function SelfDashboard({ profile, entries, today, period, years: pastYears, onPe
       {weighted.length > 0 && <Card title="Habit index" sub={`${formula}. Lower is better.`} table={{ head: [per === "month" ? "Month" : "Week of", "Index"], rows: buckets.map((bucket, index) => [bucket.long, indexValues[index] == null ? "–" : indexValues[index]!.toFixed(1)]) }}>
         <LineChart values={indexValues} labels={bucketLabels} longs={bucketLongs} zero format={(value) => value.toFixed(1)} />
       </Card>}
+      {monthly.columns.length > 0 && <Card title={`Month by month, ${tableYear}`} sub={`Days with each habit in each month${weighted.length ? ", and the habit index" : ""}, as in your spreadsheet.${earlierYear ? "" : " Pick an earlier year above to see another year."}`} full table={monthTable}>
+        {monthly.months.length > 1 ? <><MultiLine series={monthLines.map((column) => ({ label: column.habit.label, values: column.values }))} labels={monthLabels} longs={monthLongs} format={formatCount} unit=" days" />
+          <Legend items={monthLines.map((column) => column.habit.label)} /></> : <p className="hl-hint">The chart appears from the second month of the year.</p>}
+        <div className="hl-table-wrap hl-month-table"><DataTable {...monthTable} /></div>
+      </Card>}
+      {compareYears.length > 1 && compareOptions.length > 0 && <YearComparisonCard title="Year comparison" sub="Days with the chosen habit in each month, one line per year. Not affected by the period above."
+        options={compareOptions} initial={compareInitial} years={compareYears} series={(id, year) => monthlyCounts(entries, year, id, today, profile.habits)} />}
       <Card title="Sleep" sub={period === "30" ? "Hours each night" : `Average hours per ${per}`} table={{ head: ["Night", "Hours"], rows: sleepLabels.map((_, index) => [sleepLongs[index], sleepValues[index] == null ? "–" : String(sleepValues[index])]) }}>
         <div className="hl-sleep-tiles"><div><span>Total</span><b>{nights.length ? formatMinutes(mean(nights.map((night) => night.total))!) : "–"}</b></div>
           <div><span>Deep</span><b>{average0(nights.map((night) => night.deep)) == null ? "–" : `${Math.round(average0(nights.map((night) => night.deep))!)} m`}</b></div>
@@ -766,6 +859,9 @@ function SelfDashboard({ profile, entries, today, period, years: pastYears, onPe
       {(yearly.length > 0 || scoreYears.length > 1) && <Card title="Year by year" sub="Average wellbeing and the share of logged days with each habit, per year. Not affected by the period above." wide
         table={years.length > 1 ? { head: ["Year", "Wellbeing", ...yearly.map((item) => item.habit.label)], rows: years.map((year) => [String(year), (() => { const point = scoreYears.find((value) => value.year === year); return point ? point.average.toFixed(1) : "–"; })(),
           ...yearly.map((item) => { const point = item.points.find((value) => value.year === year); return point ? percent(point.share) : "–"; })]) } : null}>
+        {years.length > 1 && yearly.length > 1 && <><MultiLine series={yearly.slice(0, 6).map((item) => ({ label: item.habit.label, values: years.map((year) => item.points.find((point) => point.year === year)?.share ?? null) }))}
+          labels={years.map((year) => `’${String(year).slice(2)}`)} longs={years.map(String)} format={percent} />
+          <Legend items={yearly.slice(0, 6).map((item) => item.habit.label)} /></>}
         {years.length > 1 ? <div className="hl-mini-grid">
           {scoreYears.length > 1 && <div className="hl-mini"><h4>Wellbeing</h4><p>Average score out of 10</p>
             <LineChart values={years.map((year) => scoreYears.find((point) => point.year === year)?.average ?? null)} labels={years.map((year) => `’${String(year).slice(2)}`)} longs={years.map(String)} width={160} height={80} format={(value) => value.toFixed(1)} /></div>}
@@ -799,6 +895,8 @@ function FamilyDashboard({ profile, entries, today, period, years, onPeriod, col
   const options: Array<[string, string]> = [["unwell", "Unwell"], ["fever", "Fever"], ["medicine", "Medicine"]];
   const active = options.some(([value]) => value === colorBy) ? colorBy : "unwell";
   const delta = previousUnwell == null ? null : unwell.length - previousUnwell;
+  const medicineOptions: Array<[string, string]> = medicineNames(entries).slice(0, 6).map((name) => [name, name]);
+  const compareYears = comparisonYears(entries);
   return <>
     <PeriodFilter period={period} years={years} onPeriod={onPeriod} />
     <div className="hl-dash">
@@ -828,6 +926,8 @@ function FamilyDashboard({ profile, entries, today, period, years, onPeriod, col
         {medicineSeries.length ? <div className="hl-mini-grid">{medicineSeries.map((item) => <div className="hl-mini" key={item.name}><h4>{item.name}</h4><Columns values={item.values} labels={buckets.map((bucket) => bucket.label)} longs={buckets.map((bucket) => bucket.long)} unit=" days" /></div>)}</div>
           : <p className="hl-hint">No medicine given {range.label}.</p>}
       </Card>
+      {compareYears.length > 1 && medicineOptions.length > 0 && <YearComparisonCard title="Year comparison" sub={`Days ${profile.name} was given the chosen medicine in each month, one line per year. Not affected by the period above.`}
+        options={medicineOptions} years={compareYears} series={(name, year) => monthlyDoseDays(entries, year, name, today)} format={String} />}
       <Card title="Symptoms" sub={`Days with each symptom, ${range.label}`} table={symptomCounts.length ? { head: ["Symptom", "Days"], rows: symptomCounts.map((item) => [item.name, String(item.count)]) } : null}>
         {symptomCounts.length ? <ul className="hl-hbars">{symptomCounts.map((item) => <li key={item.name} {...tipProps(plural(item.count, "day"), item.name)}><span className="name">{item.name}</span>
           <span className="track"><span className="fill" style={{ width: `${(item.count / topSymptom) * 100}%` }} /></span><span className="fig">{item.count}</span></li>)}</ul> : <p className="hl-hint">No symptoms logged.</p>}

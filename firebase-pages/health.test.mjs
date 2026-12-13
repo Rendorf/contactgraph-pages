@@ -149,3 +149,47 @@ test("an earlier calendar year is a full period compared with the year before", 
   assert.equal(buckets.length, 12);
   assert.deepEqual([buckets[1].from, buckets[1].to, buckets[11].to, buckets[11].long], ["2024-02-01", "2024-02-29", "2024-12-31", "Dec 2024"]);
 });
+
+test("monthly figures table counts days per month like the spreadsheet, with half-days, totals, averages and the index", () => {
+  const habits = model.validateHabits([
+    { id: "smoke", label: "Smoke", group: "limit", target: null, weight: 0.6 },
+    { id: "drink", label: "Drink", group: "limit", target: null, weight: 0.5 },
+    { id: "light", label: "Light drink", group: "limit", target: null, weight: null, counts_toward: { id: "drink", factor: 0.5 } },
+    { id: "sport", label: "Sport", group: "good", target: null, weight: -0.3 },
+  ]);
+  const entries = new Map([
+    ["2025-01-03", day({ habits: ["smoke", "sport"] })], ["2025-01-10", day({ habits: ["light"] })],
+    ["2025-02-01", day({ habits: ["drink", "sport"] })], ["2025-02-02", day({ habits: ["sport"] })],
+    ["2025-03-01", day({ note: "nothing counted" })],
+    ["2026-01-05", day({ habits: ["drink"] })],
+  ]);
+  assert.deepEqual(model.yearMonths(2025, "2026-12-13").map((cell) => cell.label), ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
+  assert.equal(model.yearMonths(2026, "2026-03-15").length, 3);
+  assert.equal(model.yearMonths(2026, "2026-03-15")[2].to, "2026-03-15");
+  assert.deepEqual(model.yearMonths(2027, "2026-03-15"), []);
+  const weighted = habits.filter((habit) => habit.weight !== null);
+  const table = model.monthlyTable(entries, habits, weighted, habits, 2025, "2026-12-13");
+  assert.equal(table.months.length, 12);
+  assert.deepEqual(table.columns.map((column) => column.habit.id), ["smoke", "drink", "light", "sport"]);
+  assert.deepEqual(table.columns[1].values.slice(0, 3), [0.5, 1, 0]); // Jan: half a day from the light drink
+  assert.deepEqual(table.columns[3].values.slice(0, 3), [1, 2, 0]);
+  assert.equal(table.columns[3].total, 3);
+  assert.equal(table.columns[3].average, 0.25);
+  assert.equal(table.index[0], 0.6); // Jan: smoke 1 × 0.6 + drink ½ × 0.5 − sport 1 × 0.3 = 0.55, shown to one decimal like the Habit index card
+  assert.equal(table.index[3], null); // April has no entries
+  assert.equal(table.index[1], -0.1); // Feb: drink 0.5 − sport 2 × 0.3
+  assert.equal(table.indexTotal, 0.5);
+  assert.deepEqual(model.monthlyCounts(entries, 2026, "drink", "2026-02-10", habits), [1, 0]);
+  assert.deepEqual(model.comparisonYears(entries), [2025, 2026]);
+});
+
+test("family medicine months count days given, per medicine and year", () => {
+  const entries = new Map([
+    ["2025-05-02", day({ doses: [{ time: "08:00", name: "Syrup A" }, { time: "20:00", name: "Syrup A" }] })],
+    ["2025-05-03", day({ doses: [{ time: "08:00", name: "Syrup A" }, { time: "09:00", name: "Drops B" }] })],
+    ["2026-01-09", day({ doses: [{ time: "", name: "Drops B" }] })],
+  ]);
+  assert.deepEqual(model.medicineNames(entries), ["Drops B", "Syrup A"]);
+  assert.deepEqual(model.monthlyDoseDays(entries, 2025, "Syrup A", "2026-12-13")[4], 2); // May: two days, not three doses
+  assert.deepEqual(model.monthlyDoseDays(entries, 2026, "Drops B", "2026-02-01"), [1, 0]);
+});

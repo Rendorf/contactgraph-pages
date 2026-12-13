@@ -454,6 +454,65 @@ export function yearlyScores(entries: Map<string, HealthDay>, today: string) {
 /** Years with any entry, newest first. */
 export const entryYears = (entries: Map<string, HealthDay>) => [...new Set([...entries.keys()].map((day) => Number(day.slice(0, 4))))].sort((a, b) => b - a);
 
+/* ---------- Spreadsheet-style monthly figures (B-118) ---------- */
+export type HealthMonthCell = { month: number; from: string; to: string; label: string; long: string };
+
+/** The calendar months of a year that have started by `today`, each clipped to today. */
+export function yearMonths(year: number, today: string): HealthMonthCell[] {
+  const current = Number(today.slice(0, 4));
+  if (year > current) return [];
+  const count = year === current ? Number(today.slice(5, 7)) : 12;
+  return Array.from({ length: count }, (_, index) => {
+    const from = `${year}-${String(index + 1).padStart(2, "0")}-01`;
+    const last = addDays(index === 11 ? `${year + 1}-01-01` : `${year}-${String(index + 2).padStart(2, "0")}-01`, -1);
+    return { month: index + 1, from, to: last < today ? last : today, label: MONTHS[index], long: `${MONTHS[index]} ${year}` };
+  });
+}
+
+/** Days with a habit in each started month of a year (½-days from linked habits included), as the spreadsheet's monthly table counts them. */
+export function monthlyCounts(entries: Map<string, HealthDay>, year: number, habitId: string, today: string, habits: HealthHabit[] = []) {
+  return yearMonths(year, today).map((cell) => habitShare(entriesBetween(entries, cell.from, cell.to), habitId, habits).count);
+}
+
+export type HealthMonthlyTable = {
+  months: HealthMonthCell[];
+  columns: Array<{ habit: HealthHabit; values: number[]; total: number; average: number }>;
+  index: Array<number | null>; indexTotal: number | null; indexAverage: number | null;
+};
+
+/**
+ * The spreadsheet's "Analysis" table for one year: a row per started month, a column per habit with
+ * day counts, the weighted index per month, and Total and Average (per started month) figures.
+ */
+export function monthlyTable(entries: Map<string, HealthDay>, columns: HealthHabit[], weighted: HealthHabit[], all: HealthHabit[], year: number, today: string): HealthMonthlyTable {
+  const months = yearMonths(year, today);
+  const rows = months.map((cell) => entriesBetween(entries, cell.from, cell.to));
+  const table = columns.map((habit) => {
+    const values = rows.map((list) => habitShare(list, habit.id, all).count);
+    const total = round(values.reduce((sum, value) => sum + value, 0), 2);
+    return { habit, values, total, average: months.length ? round(total / months.length, 2) : 0 };
+  });
+  const index = rows.map((list) => weightedIndex(list, weighted, all));
+  const real = index.filter((value): value is number => value != null);
+  const indexTotal = real.length ? round(real.reduce((sum, value) => sum + value, 0), 2) : null;
+  return { months, columns: table, index, indexTotal, indexAverage: indexTotal == null ? null : round(indexTotal / months.length, 2) };
+}
+
+/** Medicine names across every entry, by the number of days each was given, most first. */
+export function medicineNames(entries: Map<string, HealthDay>) {
+  const days = new Map<string, number>();
+  for (const entry of entries.values()) for (const name of new Set(entry.doses.map((dose) => dose.name))) days.set(name, (days.get(name) ?? 0) + 1);
+  return [...days.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+}
+
+/** Days a medicine was given in each started month of a year, as the spreadsheet's "Spasm Analysis" sheet counts them. */
+export function monthlyDoseDays(entries: Map<string, HealthDay>, year: number, name: string, today: string) {
+  return yearMonths(year, today).map((cell) => entriesBetween(entries, cell.from, cell.to).filter((row) => row.entry.doses.some((dose) => dose.name === name)).length);
+}
+
+/** The most recent `count` years with any entry, oldest first, for one-line-per-year comparisons. */
+export const comparisonYears = (entries: Map<string, HealthDay>, count = 6) => entryYears(entries).slice(0, count).reverse();
+
 export const formatMinutes = (value: number) => `${Math.floor(value / 60)}h ${String(Math.round(value % 60)).padStart(2, "0")}m`;
 export function parseSleepText(value: string): number | null {
   const trimmed = value.trim();
