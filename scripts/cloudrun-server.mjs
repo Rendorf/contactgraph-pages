@@ -8,7 +8,6 @@ import { createFirebaseBridge } from "./firebase-bridge.mjs";
 import { createFirestoreOsintStore } from "./firestore-osint-store.mjs";
 import { configureOsintDatabase, handleOsintRoute, runOsintDailyTick, runOsintMonitor } from "./osint-service.mjs";
 import { configureManagedSearchBudget } from "./osint-web.mjs";
-import { AgentOperationError, createAgentOperations } from "./contactgraph-agent-operations.mjs";
 
 const projectId = process.env.CONTACTGRAPH_FIREBASE_PROJECT_ID || "contactgraph-vusal-2026";
 const port = Number(process.env.PORT || 8080);
@@ -16,21 +15,15 @@ const origins = (process.env.CONTACTGRAPH_FIREBASE_ALLOWED_ORIGINS || "https://c
   .split(",").map(value => value.trim()).filter(Boolean);
 const internalAudience = process.env.CONTACTGRAPH_INTERNAL_AUDIENCE?.trim() || "";
 const schedulerAccount = process.env.CONTACTGRAPH_SCHEDULER_SERVICE_ACCOUNT?.trim().toLowerCase() || "";
-const agentAccount = process.env.CONTACTGRAPH_AGENT_SERVICE_ACCOUNT?.trim().toLowerCase() || "";
-const agentOwnerEmail = process.env.CONTACTGRAPH_AGENT_OWNER_EMAIL?.trim().toLowerCase() || "";
-const agentAllowedChats = (process.env.CONTACTGRAPH_AGENT_ALLOWED_CHATS || "").split(",").map(value => value.trim()).filter(Boolean);
 const taskQueue = process.env.CONTACTGRAPH_TASK_QUEUE?.trim() || "osint-monitor";
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid service port");
 if (!origins.length || origins.some(value => { try { return new URL(value).origin !== value; } catch { return true; } })) throw new Error("Invalid allowed origin configuration");
-if (agentAccount && agentAccount === schedulerAccount) throw new Error("Agent caller must use a dedicated service account");
 
 const app = initializeApp({ projectId });
 const firestore = getFirestore(app);
 firestore.settings({ ignoreUndefinedProperties: true });
 const store = createFirestoreOsintStore(firestore);
-const agentOperations = agentAccount && agentOwnerEmail && agentAllowedChats.length
-  ? createAgentOperations(firestore, { ownerEmail: agentOwnerEmail, allowedChats: agentAllowedChats }) : null;
 configureOsintDatabase((command, payload) => store.command(command, payload), { persistentTransients: true });
 configureManagedSearchBudget(() => store.command("budget-consume"));
 
@@ -82,28 +75,13 @@ async function internalRoute(request, response, path, _readBody, requestId) {
   response.setHeader("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
   response.setHeader("referrer-policy", "no-referrer");
   response.setHeader("strict-transport-security", "max-age=31536000; includeSubDomains");
-  if (!["/internal/osint/tick", "/internal/osint/monitor", "/internal/contactgraph-agent"].includes(path)) { response.writeHead(404, { "content-type": "application/json" }); return response.end(JSON.stringify({ error: "Not found.", request_id: requestId })); }
+  if (!["/internal/osint/tick", "/internal/osint/monitor"].includes(path)) { response.writeHead(404, { "content-type": "application/json" }); return response.end(JSON.stringify({ error: "Not found.", request_id: requestId })); }
   if (request.method !== "POST") { response.writeHead(405, { "content-type": "application/json", allow: "POST" }); return response.end(JSON.stringify({ error: "Method not allowed.", request_id: requestId })); }
-  if (path === "/internal/contactgraph-agent") {
-    if (!agentOperations || !await verifyInternal(request, agentAccount)) { response.writeHead(403, { "content-type": "application/json" }); return response.end(JSON.stringify({ error: "Access denied.", request_id: requestId })); }
-    try {
-      const result = await agentOperations.execute(await _readBody(request, 128_000));
-      response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-      return response.end(JSON.stringify({ ...result, request_id: requestId }));
-    } catch (error) {
-      const status = error instanceof AgentOperationError ? error.status : 503;
-      response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
-      return response.end(JSON.stringify({ error: error instanceof AgentOperationError ? error.message : "Service is temporarily unavailable.", request_id: requestId }));
-    }
-  }
   if (!await verifyInternal(request)) { response.writeHead(403, { "content-type": "application/json" }); return response.end(JSON.stringify({ error: "Access denied.", request_id: requestId })); }
   if (path === "/internal/osint/monitor") {
     const result = await runOsintMonitor(await _readBody(request), id => read("contacts", id));
     response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     return response.end(JSON.stringify({ ok: true, found: Number(result.added || 0) + Number(result.finding_added || 0), request_id: requestId }));
-  }
-  if (agentOperations) {
-    await agentOperations.cleanup().catch(() => console.error(JSON.stringify({ timestamp: new Date().toISOString(), level: "error", service: "contactgraph-osint", event: "agent_receipt_cleanup_failed", request_id: requestId })));
   }
   const ran = await runOsintDailyTick(id => read("contacts", id), undefined, enqueueMonitor);
   response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
