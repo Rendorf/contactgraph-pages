@@ -1116,30 +1116,31 @@ button.small-tag:hover { background:#dff0ef; color:#0b626d; }
 
 /* Board-local Kanban view shares cards with the free-form canvas. */
 .canvas-view-switch { display: flex; gap: .5rem; padding: .5rem; }
-.canvas-kanban { padding: 1rem; min-width: 0; }
+.canvas-kanban { padding: 1rem; min-width: 0; color: var(--foreground); }
 .kanban-add-column { display: flex; align-items: center; gap: .65rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .kanban-add-column input { max-width: 260px; }
 .kanban-columns { display: flex; gap: 1rem; overflow-x: auto; align-items: flex-start; padding-bottom: 1rem; }
-.kanban-column { flex: 0 0 290px; border: 1px solid #dce3e9; border-radius: 12px; background: #f4f7fa; padding: .75rem; min-height: 240px; }
+.kanban-column { flex: 0 0 290px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); color: var(--foreground); padding: .75rem; min-height: 240px; }
 .kanban-column > header { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem; overflow-wrap: anywhere; }
+.kanban-column > header span, .kanban-add-column small { color: var(--text-subtle); }
 .kanban-column-actions, .kanban-card-actions { display: flex; align-items: center; gap: .15rem; flex-wrap: wrap; }
-.kanban-card { background: white; border: 1px solid #dce3e9; border-radius: 9px; margin-top: .75rem; padding: .65rem; }
+.kanban-card { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: 9px; margin-top: .75rem; padding: .65rem; }
 .kanban-card[draggable="true"] { cursor: grab; }
-.kanban-card-content { text-align: left; display: block; width: 100%; overflow-wrap: anywhere; }
+.kanban-card-content { text-align: left; display: block; width: 100%; overflow-wrap: anywhere; color: inherit; }
 .kanban-card-content p { white-space: pre-wrap; margin: .5rem 0; font-size: .875rem; }
-.kanban-card-content small { color: #586979; }
+.kanban-card-content small { color: var(--text-subtle); }
 .kanban-card-actions { margin-top: .65rem; }
 .kanban-card-actions select { flex: 1; min-width: 0; max-width: 170px; }
-.kanban-card-actions select, .canva-node-editor select { border: 1px solid #dce3e9; border-radius: 6px; padding: .4rem; background: white; }
-.kanban-empty { padding: 1rem .4rem; color: #586979; font-size: .875rem; }
+.kanban-card-actions select, .canva-node-editor select { border: 1px solid var(--input); border-radius: 6px; padding: .4rem; background: var(--surface-raised); color: var(--foreground); }
+.kanban-empty { padding: 1rem .4rem; color: var(--text-subtle); font-size: .875rem; }
 
-.kanban-order-hint { color: #586979; font-size: .875rem; margin-bottom: .75rem; }
+.kanban-order-hint { color: var(--text-subtle); font-size: .875rem; margin-bottom: .75rem; }
 .kanban-column > header strong { flex: 1; }
-.kanban-column-drag-handle { cursor: grab; color: #586979; padding: .2rem; border-radius: 4px; }
-.kanban-column-drag-handle:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.kanban-column-drag-handle { cursor: grab; color: var(--text-subtle); padding: .2rem; border-radius: 4px; }
+.kanban-column-drag-handle:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .kanban-column-drag-handle:active { cursor: grabbing; }
 .kanban-column.is-dragging-column { opacity: .55; }
-.kanban-column.is-column-drop-target { outline: 2px solid #2563eb; outline-offset: -2px; }
+.kanban-column.is-column-drop-target { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 /* Relationship-first design foundation. All colors are semantic so appearance regimes
    can be switched without changing component markup. */
