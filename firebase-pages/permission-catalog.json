@@ -184,6 +184,20 @@
     ]
   },
   {
+    "id": "ideas",
+    "label": "Ideas (private)",
+    "permissions": [
+      {
+        "key": "ideas.view",
+        "label": "View ideas"
+      },
+      {
+        "key": "ideas.manage",
+        "label": "Create, edit and delete ideas"
+      }
+    ]
+  },
+  {
     "id": "hermes",
     "label": "Hermes chat (private)",
     "permissions": [

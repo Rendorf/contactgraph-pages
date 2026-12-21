@@ -27,6 +27,7 @@ jobs:
       - run: npm run test:firebase-quota
       - run: npm run test:canvas-kanban
       - run: npm run test:search
+      - run: npm run test:ideas
       - run: npm run test:calendar
       - run: npm run test:all-connections-graph
       - run: npm run test:graph-pan

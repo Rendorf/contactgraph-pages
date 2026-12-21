@@ -279,6 +279,49 @@ test("connections need their own permission, a canonical pair and both contacts"
   await assertSucceeds(ref.delete());
 });
 
+test("ideas are private to ideas.view, validated, and keep their creation day", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc("members/idea-viewer@example.com").set({ role_id: "idea-viewer", active: true });
+    await db.doc("roles/idea-viewer").set({ permissions: ["contacts.view", "ideas.view"] });
+    await db.doc("members/everything-else@example.com").set({ role_id: "everything-else", active: true });
+    await db.doc("roles/everything-else").set({ permissions: ["contacts.view", "contacts.edit", "contacts.delete", "contacts.merge", "tags.edit", "tags.merge", "canvases.view", "canvases.manage", "connections.view", "connections.manage", "health.view", "health.manage"] });
+  });
+  const viewer = google("idea-viewer@example.com", "idea-viewer-uid");
+  const other = google("everything-else@example.com", "everything-else-uid");
+  const id = "idea-0123456789abcdef0123";
+  const idea = (extra = {}) => ({ id, title: "Regional study tour", body: "Link to [[Another idea]].", contact_ids: ["person-1"], labels: ["Education"], aliases: [],
+    created_on: "2026-12-21", revision: 1, updated_at: "2026-12-21T08:00:00Z", updated_by: "owner-uid", ...extra });
+  const ref = owner.doc(`ideas/${id}`);
+  await assertFails(other.doc(`ideas/${id}`).set(idea({ updated_by: "everything-else-uid" })));
+  await assertFails(viewer.doc(`ideas/${id}`).set(idea({ updated_by: "idea-viewer-uid" })));
+  await assertFails(owner.doc("ideas/not-an-idea").set(idea({ id: "not-an-idea" })));
+  await assertFails(ref.set(idea({ extra: true })));
+  await assertFails(ref.set(idea({ title: "" })));
+  await assertFails(ref.set(idea({ title: "x".repeat(121) })));
+  await assertFails(ref.set(idea({ title: "Link [[inside]] a title" })));
+  await assertFails(ref.set(idea({ title: "Heading # reference" })));
+  await assertFails(ref.set(idea({ body: "x".repeat(20001) })));
+  await assertFails(ref.set(idea({ contact_ids: Array.from({ length: 51 }, (_, n) => `p${n}`) })));
+  await assertFails(ref.set(idea({ labels: Array.from({ length: 21 }, (_, n) => `t${n}`) })));
+  await assertFails(ref.set(idea({ aliases: "Old title" })));
+  await assertFails(ref.set(idea({ created_on: "2026-02-30" })));
+  await assertFails(ref.set(idea({ revision: 2 })));
+  // Mixed-script text up to the limit is accepted (a size check that counted bytes would refuse it).
+  await assertSucceeds(ref.set(idea({ title: "Fikir: Bakı ↔ Москва", body: "Ə".repeat(10000) + "Ж".repeat(10000) })));
+  await assertSucceeds(viewer.doc(`ideas/${id}`).get());
+  await assertSucceeds(viewer.collection("ideas").get());
+  await assertFails(other.doc(`ideas/${id}`).get());
+  await assertFails(assistant.doc(`ideas/${id}`).get());
+  await assertFails(tagger.collection("ideas").get());
+  await assertFails(ref.set(idea({ revision: 2, created_on: "2026-12-22" })));
+  await assertFails(ref.set(idea({ revision: 3, title: "Renamed" })));
+  await assertSucceeds(ref.set(idea({ revision: 2, title: "Renamed", aliases: ["Fikir: Bakı ↔ Москва"] })));
+  await assertFails(viewer.doc(`ideas/${id}`).delete());
+  await assertFails(other.doc(`ideas/${id}`).delete());
+  await assertSucceeds(ref.delete());
+});
+
 test("health log is private, validated, and merges days without rewriting others", async () => {
   const healthViewer = google("health-viewer@example.com", "health-viewer-uid");
   const profile = { id: "self", name: "Me", kind: "self", contact_id: null, habits: [{ id: "sport", label: "Sport", group: "good", target: null, weight: null }],

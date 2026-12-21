@@ -1,4 +1,5 @@
-import { validDate, occurrenceId } from "../app/calendar-model";
+import { validDate, occurrenceId, todayInBaku } from "../app/calendar-model";
+import { cleanTitle, newIdeaId, renamedAliases, titleKey, validateIdea, type Idea } from "../app/ideas-model";
 import { meetingListSchedule } from "../app/meeting-lists-model";
 import { validateKanban } from "../app/canvas-kanban";
 import { HEALTH_MAX_PROFILES, canonical, healthApiMonth, healthDayField, healthMonthId, healthProfileInput, isHealthDayField, isHealthProfileId, readHealthDay, sortHealthProfiles, validHealthDate, validateDay, validateProfile, type HealthProfile } from "../app/health-model";
@@ -461,6 +462,23 @@ async function createLinks(body: Json) {
   }
   return { links, skipped };
 }
+// Ideas (B-115): validated by the shared model; a rename keeps the old title as an alias so links still resolve.
+const holdsAll = (permissions: string[], ...keys: string[]) => keys.every((key) => permissions.includes("*") || permissions.includes(key));
+async function saveIdea(body: Json, id: string | null): Promise<Json> {
+  const ideas = await readRows("ideas");
+  const existing = id ? ideas.find((item) => item.id === id) : undefined;
+  if (id && !existing) throw new Error("This idea was deleted on another device. Refresh the list.");
+  if (id && body.id !== undefined && body.id !== id) throw new Error("Idea ID does not match.");
+  const title = cleanTitle(body.title);
+  if (ideas.some((item) => item.id !== id && titleKey(String(item.title ?? "")) === titleKey(title))) throw new Error("An idea with this title already exists.");
+  const idea = validateIdea({
+    id: existing?.id ?? newIdeaId(), title, body: body.body, contact_ids: body.contact_ids, labels: body.labels,
+    aliases: existing ? renamedAliases(existing as unknown as Idea, title) : [], created_on: existing?.created_on ?? todayInBaku(),
+  });
+  const known = new Set((await readAll("contacts")).map((contact) => contact.id));
+  if (idea.contact_ids.some((contactId) => !known.has(contactId))) throw new Error("A person attached to this idea no longer exists. Refresh and try again.");
+  return put("ideas", { ...idea, ...(existing ? { revision: body.revision ?? existing.revision } : {}) } as Item, !existing);
+}
 async function mergeContacts(body: Json): Promise<Item> {
   online();
   const permissions = await currentPermissions();
@@ -481,6 +499,8 @@ async function mergeContacts(body: Json): Promise<Item> {
   for (const item of messages) if (sources.has(item.contact_id)) related.push({ name: "holiday_messages", item });
   for (const item of photos) if (sources.has(item.contact_id) || item.contact_id === targetId) related.push({ name: "photo_chunks", item });
   for (const item of listMembers) if (sources.has(item.contact_id)) related.push({ name: "meeting_list_members", item });
+  // Ideas follow the surviving contact when this member may change them; otherwise they keep the old ID until the sync stops on it.
+  if (allowed("ideas.view") && allowed("ideas.manage")) for (const item of await readAll("ideas")) if (item.contact_ids?.some((id: string) => sources.has(id))) related.push({ name: "ideas", item });
   const membershipPlans = await Promise.all([...new Set(listMembers.filter((item) => sources.has(item.contact_id)).map((item) => String(item.list_id)))].map(async (listId) => ({
     listId,
     sources: listMembers.filter((item) => sources.has(item.contact_id) && item.list_id === listId).sort((a, b) => a.id.localeCompare(b.id)),
@@ -547,6 +567,8 @@ async function mergeContacts(body: Json): Promise<Item> {
         tx.set(ref, { ...value, ...meta, contact_id: targetId, ...(name === "holiday_messages" ? { contact_name: final.name } : {}) });
       } else if (name === "canvases") {
         tx.set(ref, { ...value, ...meta, nodes: value.nodes.map((node: Json) => ({ ...node, contact_ids: [...new Set((node.contact_ids ?? []).map((id: string) => sources.has(id) ? targetId : id))] })) });
+      } else if (name === "ideas") {
+        tx.set(ref, { ...value, ...meta, contact_ids: [...new Set((value.contact_ids ?? []).map((id: string) => sources.has(id) ? targetId : id))].sort() });
       } else if (name === "followup_settings") {
         tx.delete(ref);
         if (!targetSettings.exists()) tx.set(targetSettingsRef, { ...value, id: targetId, revision: 1, updated_at: updatedAt, updated_by: updatedBy });
@@ -611,6 +633,7 @@ async function deleteContact(id: string, expectedRevision?: number) {
   for (const item of listMembers) if (item.contact_id === id) related.push({ name: "meeting_list_members", item });
   for (const item of await birthdayStates([id])) related.push({ name: "calendar_occurrence_states", item });
   for (const item of await linksOf([id])) related.push({ name: "contact_links", item });
+  if (holdsAll(await currentPermissions(), "ideas.view", "ideas.manage")) for (const item of await readAll("ideas")) if (item.contact_ids?.includes(id)) related.push({ name: "ideas", item });
   if (related.length > 180) throw new Error("This contact has too many linked records to delete atomically. Review it in the local app.");
   const ref = doc(db, "contacts", id);
   const linkedRefs = related.map((row) => doc(db, row.name, row.item.id));
@@ -631,6 +654,8 @@ async function deleteContact(id: string, expectedRevision?: number) {
         else tx.set(linkedRef, { ...value, contact_id: ids[0], contact_ids: ids, revision: Number(value.revision ?? 0) + 1, updated_at: now, updated_by: updatedBy });
       } else if (name === "canvases") {
         tx.set(linkedRef, { ...value, nodes: value.nodes.map((node: Json) => ({ ...node, contact_ids: (node.contact_ids ?? []).filter((contactId: string) => contactId !== id) })), revision: Number(value.revision ?? 0) + 1, updated_at: now, updated_by: updatedBy });
+      } else if (name === "ideas") {
+        tx.set(linkedRef, { ...value, contact_ids: (value.contact_ids ?? []).filter((contactId: string) => contactId !== id), revision: Number(value.revision ?? 0) + 1, updated_at: now, updated_by: updatedBy });
       } else tx.delete(linkedRef);
     }
     tx.delete(ref);
@@ -757,6 +782,11 @@ async function route(url: URL, options?: RequestInit): Promise<Response> {
       const target = body.target_tag.trim();
       const matching = (await readAll("contacts")).filter((item) => item.labels?.some((tag: string) => tags.has(tag))).map((item) => item.id);
       const changed = await batchContacts(matching, (item) => ({ ...item, labels: [...new Set((item.labels ?? []).map((tag: string) => tags.has(tag) ? target : tag))] }));
+      // Ideas carry the same tag names; rename them too when this member may change ideas.
+      if (holdsAll(await currentPermissions(), "ideas.view", "ideas.manage")) for (const item of await readRows("ideas")) {
+        if (!item.labels?.some((tag: string) => tags.has(tag))) continue;
+        await put("ideas", validateIdea({ ...item, labels: item.labels.map((tag: string) => tags.has(tag) ? target : tag) }) as unknown as Item, false);
+      }
       return response({ changed });
     }
     if ((path === "/api/contacts/merge-contacts" || path === "/api/duplicates/merge") && method === "POST") return response({ contact: await mergeContacts(parse(options)) });
@@ -807,6 +837,20 @@ async function route(url: URL, options?: RequestInit): Promise<Response> {
         return response({ recording: localRecordingItem(item), warning: "Cloud audio storage is unavailable. This recording is saved only on this trusted device and is waiting to sync." }, 202);
       }
       return response({ recording: saved }, 201);
+    }
+    if (path === "/api/ideas" && method === "GET") {
+      const contactId = url.searchParams.get("contact_id");
+      const label = url.searchParams.get("label");
+      const ideas = (await readRows("ideas")).filter((item) => (!contactId || item.contact_ids?.includes(contactId)) && (!label || item.labels?.includes(label)));
+      return response({ ideas: ideas.sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")) || a.id.localeCompare(b.id)) });
+    }
+    if (path === "/api/ideas" && method === "POST") return response({ idea: await saveIdea(parse(options), null) }, 201);
+    const ideaRoute = /^\/api\/ideas\/([^/]+)$/.exec(path);
+    if (ideaRoute) {
+      const id = cleanId(ideaRoute[1]);
+      if (method === "GET") { const idea = (await readRows("ideas")).find((item) => item.id === id); return idea ? response({ idea }) : response({ error: "Idea not found." }, 404); }
+      if (method === "PUT") return response({ idea: await saveIdea(parse(options), id) });
+      if (method === "DELETE") { await remove("ideas", id); return response({ id, deleted: true }); }
     }
     if (path === "/api/contact-links" && method === "GET") {
       const contactId = url.searchParams.get("contact_id");

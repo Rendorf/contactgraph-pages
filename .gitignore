@@ -102,6 +102,12 @@ next-env.d.ts
 !/app/settings-module.tsx
 !/app/data-use-notice.tsx
 !/app/search.tsx
+!/app/markdown.tsx
+!/app/ideas-model.ts
+!/app/ideas-data.ts
+!/app/ideas-module.tsx
+!/app/idea-editor.tsx
+!/app/ideas-for-contact.tsx
 !/app/sync-settings.tsx
 !/app/globals.css
 !/components/
@@ -135,6 +141,7 @@ next-env.d.ts
 !/docs/threat-notes/openalex-api-key-2026-11-23.md
 !/docs/threat-notes/contactgraph-agent-api-2026-12-08.md
 !/docs/threat-notes/agent-mcp-2026-12-14.md
+!/docs/threat-notes/ideas-2026-12-21.md
 !/package.json
 !/package-lock.json
 !/Dockerfile.cloudrun

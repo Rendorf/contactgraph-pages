@@ -4,6 +4,7 @@ import {
   ContactRound,
   HeartPulse,
   Copy,
+  Lightbulb,
   LayoutDashboard,
   MessageCircle,
   Network,
@@ -23,6 +24,7 @@ export type WorkspaceModule =
   | "meetings"
   | "followups"
   | "health"
+  | "ideas"
   | "hermes"
   | "canva"
   | "osint"
@@ -50,6 +52,7 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
   { id: "meetings", label: "Meeting journal", description: "Notes, recordings and insights", icon: CalendarDays, permission: "meetings.view" },
   { id: "followups", label: "Follow-ups", description: "Reconnect and track next steps", icon: LayoutDashboard, permission: "followups.view" },
   { id: "hermes", label: "Hermes", description: "Private chat with your personal agent", icon: MessageCircle, permission: "hermes.chat" },
+  { id: "ideas", label: "Ideas", description: "Notes linked to people, tags and each other", icon: Lightbulb, permission: "ideas.view" },
   { id: "health", label: "Health", description: "Private daily health log and trends", icon: HeartPulse, permission: "health.view" },
   { id: "duplicates", label: "Data quality", description: "Review duplicates and sync issues", icon: Copy, permission: "duplicates.view" },
   { id: "canva", label: "Canvases", description: "Visual relationship workspaces", icon: Palette, permission: "canvases.view" },

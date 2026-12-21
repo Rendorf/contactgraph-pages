@@ -4,7 +4,7 @@ import { normalizeSearch, searchMatches, searchRank } from "./search";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell, CalendarDays, Check, CheckSquare2, ChevronDown, ContactRound, Copy, Edit3, GitMerge, LayoutDashboard, Mail, MapPin, Menu, Network,
-  Phone, Plus, Search, Settings2, Tag, Trash2, UserRound, X, Radar, HeartPulse, MessageCircle,
+  Phone, Plus, Search, Settings2, Tag, Trash2, UserRound, X, Radar, HeartPulse, MessageCircle, Lightbulb,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ContactGraph } from "./contact-graph";
@@ -29,6 +29,10 @@ import { OfflineStatus } from "./offline-status";
 import { OsintModule } from "./osint-module";
 import { HealthModule } from "./health-module";
 import { HermesChatModule } from "./hermes-chat-module";
+import { IdeasModule } from "./ideas-module";
+import { IdeaEditor } from "./idea-editor";
+import { ContactIdeas, ContactIdeasCount } from "./ideas-for-contact";
+import { IDEAS_AVAILABLE, type IdeaTarget } from "./ideas-data";
 import { useDesignPreview } from "./appearance";
 import { TodayModule } from "./today-module";
 import { MoreModule } from "./more-module";
@@ -49,7 +53,7 @@ type Module = WorkspaceModule;
 const MODULE_PERMISSIONS: Partial<Record<Module, string>> = {
   graph: "graph.view", holidays: "holidays.view", notifications: "drafts.view",
   duplicates: "duplicates.view", meetings: "meetings.view", followups: "followups.view",
-  canva: "canvases.view", osint: "osint.view", health: "health.view", hermes: "hermes.chat", settings: "settings.manage", accounts: "users.manage",
+  canva: "canvases.view", osint: "osint.view", health: "health.view", ideas: "ideas.view", hermes: "hermes.chat", settings: "settings.manage", accounts: "users.manage",
 };
 type SettingsSection = "settings" | "accounts" | "account";
 type BulkAction = "add-tag" | "remove-tag" | "delete";
@@ -129,7 +133,7 @@ const mergeContactDraft = (contacts: Contact[], targetId: string): Contact => {
   return base;
 };
 
-function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggestions, open, onOpenChange, onSave, onDelete, onMerge, onOpenContact, isNew = false }: {
+function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggestions, open, onOpenChange, onSave, onDelete, onMerge, onOpenContact, onOpenIdea, isNew = false }: {
   contact: Contact | null;
   contacts: Contact[];
   tagSuggestions: string[];
@@ -140,9 +144,11 @@ function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggesti
   onDelete: (contact: Contact) => Promise<void>;
   onMerge: (contact: Contact) => void;
   onOpenContact?: (contactId: string) => void;
+  onOpenIdea?: (target: IdeaTarget) => void;
   isNew?: boolean;
 }) {
   const { can, offline } = useAuth();
+  const showIdeas = IDEAS_AVAILABLE && !isNew && can("ideas.view") && Boolean(onOpenIdea);
   const designPreview = useDesignPreview();
   const [editorTab, setEditorTab] = useState<"profile" | "timeline" | "edit">(() => isNew ? "edit" : "profile");
   const [draft, setDraft] = useState<Contact | null>(() => contact ? structuredClone(contact) : null);
@@ -264,12 +270,13 @@ function ContactEditor({ contact, contacts, tagSuggestions, organizationSuggesti
             {draft.phones?.find((item) => item.number)?.number ? <a href={`tel:${draft.phones.find((item) => item.number)?.number}`}><Phone /><span><small>Primary phone</small><strong>{draft.phones.find((item) => item.number)?.number}</strong></span></a> : <div className="missing"><Phone /><span><small>Primary phone</small><strong>Not recorded</strong></span></div>}
           </div>
           {designPreview.enabled && !isNew && <div className="contact-profile-tabs" role="tablist" aria-label="Contact sections">{([['profile', 'Profile'], ['timeline', 'Timeline'], ['edit', 'Edit']] as const).map(([value, label]) => <button type="button" role="tab" key={value} aria-selected={editorTab === value} onClick={() => setEditorTab(value)}>{label}</button>)}</div>}
-          {designPreview.enabled && !isNew && editorTab === "profile" && <section className="relationship-profile"><div><p className="eyebrow">Relationship</p><strong>{draft.relationship_status || ((draft.labels ?? []).includes("Net") ? "Active network" : "Known contact")}</strong><span>A qualitative status from this contact’s record—never a hidden numeric score.</span></div><dl><div><dt>Role</dt><dd>{draft.role || "Not recorded"}</dd></div><div><dt>Organization</dt><dd>{draft.organization || "Not recorded"}</dd></div><div><dt>Last note</dt><dd>{draft.notes || "No personal notes yet."}</dd></div></dl></section>}
+          {designPreview.enabled && !isNew && editorTab === "profile" && <section className="relationship-profile"><div><p className="eyebrow">Relationship</p><strong>{draft.relationship_status || ((draft.labels ?? []).includes("Net") ? "Active network" : "Known contact")}</strong><span>A qualitative status from this contact’s record—never a hidden numeric score.</span></div><dl><div><dt>Role</dt><dd>{draft.role || "Not recorded"}</dd></div><div><dt>Organization</dt><dd>{draft.organization || "Not recorded"}</dd></div><div><dt>Last note</dt><dd>{draft.notes || "No personal notes yet."}</dd></div>{showIdeas && <div><dt>Ideas</dt><dd><ContactIdeasCount contactId={draft.id} onShow={() => setEditorTab("edit")} /></dd></div>}</dl></section>}
           {designPreview.enabled && !isNew && editorTab === "timeline" && <ContactTimeline contactId={draft.id} active={open && editorTab === "timeline"} />}
           {(!designPreview.enabled || isNew || editorTab === "edit") && <>
           {!isNew && can("followups.view") && <section className="editor-section"><div className="contact-history-heading"><h3>Follow-up reminders</h3><span>Choose when this contact should appear in Follow-ups</span></div><ContactFollowupReminders contactId={draft.id} /></section>}
           {!isNew && can("meetings.view") && <section className="editor-section"><div className="contact-history-heading"><h3>Meeting notes</h3><span>Add a dated note or review past meetings</span></div><ContactMeetingHistory contactId={draft.id} contacts={contacts} /></section>}
           {!isNew && can("connections.view") && can("contacts.view") && <section className="editor-section"><div className="contact-history-heading"><h3>Connections</h3><span>People this contact knows, shown in Graph view → People</span></div><ContactConnections contactId={draft.id} contacts={contacts} onOpenContact={(id) => leave(() => onOpenContact?.(id))} /></section>}
+          {showIdeas && <section className="editor-section"><div className="contact-history-heading"><h3>Ideas</h3><span>Notes about this person, linked to other ideas</span></div><ContactIdeas contactId={draft.id} contactName={draft.name} onOpen={(target) => leave(() => onOpenIdea?.({ ...target, returnTo: draft.id }))} /></section>}
           {!offline && !isNew && can("osint.view") && <ContactOsintHistory contactId={draft.id} open={open} />}
           {!isNew && (draft.positions?.length ?? 0) > 0 && <section className="editor-section"><h3>Confirmed position history</h3><div className="mt-3 space-y-3">{draft.positions?.map(position => <div key={position.id} className="rounded-lg border bg-white p-3 text-sm"><strong>{position.title}</strong><span className="ml-2 text-[#647985]">{position.organization}</span><small className="mt-1 block text-[#71858f]">{position.period} · confirmed {new Date(position.confirmed_at).toLocaleDateString()}</small><a className="mt-1 block text-[#12646a] underline" href={position.source_url} target="_blank" rel="noopener noreferrer">Source</a></div>)}</div></section>}
           {(can("contacts.edit") || (isNew && can("contacts.create"))) && <section className="editor-section">
@@ -562,6 +569,7 @@ function Navigation({ activeModule, contactCount, calendarCount, calendarError, 
     {!offline && can("canvases.view") && <button className={activeModule === "canva" ? "active" : ""} onClick={() => onSelect("canva")}><LayoutDashboard /><span>Canva</span></button>}
     {!offline && can("osint.view") && <button className={activeModule === "osint" ? "active" : ""} onClick={() => onSelect("osint")}><Radar /><span>OSINT updates</span></button>}
     {!offline && can("hermes.chat") && <button className={activeModule === "hermes" ? "active" : ""} onClick={() => onSelect("hermes")}><MessageCircle /><span>Hermes</span></button>}
+    {IDEAS_AVAILABLE && can("ideas.view") && <button className={activeModule === "ideas" ? "active" : ""} onClick={() => onSelect("ideas")}><Lightbulb /><span>Ideas</span></button>}
     {can("health.view") && <button className={activeModule === "health" ? "active" : ""} onClick={() => onSelect("health")}><HeartPulse /><span>Health</span></button>}
     <button className={["settings", "accounts", "account"].includes(activeModule) ? "active" : ""} onClick={() => onSelect(can("settings.manage") ? "settings" : can("users.manage") ? "accounts" : "account")}><Settings2 /><span>Settings</span></button>
   </nav>;
@@ -588,6 +596,7 @@ export default function Home() {
   const [activeModule, setActiveModule] = useState<Module>("contacts");
   const moduleAllowed = (module: Module) => {
     const permission = MODULE_PERMISSIONS[module];
+    if (module === "ideas" && !IDEAS_AVAILABLE) return false;
     return !permission || can(permission);
   };
   const visibleModule = ["holidays", "notifications"].includes(activeModule) ? "calendar" : moduleAllowed(activeModule) ? activeModule : "contacts";
@@ -610,6 +619,8 @@ export default function Home() {
   const [editorContact, setEditorContact] = useState<Contact | null>(null);
   const [editorIsNew, setEditorIsNew] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  // An idea opened from a person's card replaces the card (one sheet at a time) and offers a way back.
+  const [ideaTarget, setIdeaTarget] = useState<IdeaTarget | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(80);
@@ -934,7 +945,7 @@ export default function Home() {
     <div className="admin-main">
       <header className="admin-header">
         {!designPreview.enabled && <Button className="lg:hidden" variant="outline" size="icon" onClick={() => setNavigationOpen(true)} aria-label="Open navigation"><Menu /></Button>}
-        <div className="header-context"><span>{designPreview.enabled ? currentModule?.label ?? "ContactGraph" : visibleModule === "contacts" ? "Contacts" : visibleModule === "graph" ? "Graph view" : visibleModule === "calendar" ? "Calendar" : visibleModule === "duplicates" ? "Duplication and sync errors" : visibleModule === "meetings" ? "Meetings" : visibleModule === "followups" ? "Follow-ups" : visibleModule === "canva" ? "Canva" : visibleModule === "osint" ? "OSINT updates" : visibleModule === "health" ? "Health" : visibleModule === "hermes" ? "Hermes" : "Settings"}</span><small>{offline ? "Offline copy" : user?.display_name || "Private workspace"}</small></div>
+        <div className="header-context"><span>{designPreview.enabled ? currentModule?.label ?? "ContactGraph" : visibleModule === "contacts" ? "Contacts" : visibleModule === "graph" ? "Graph view" : visibleModule === "calendar" ? "Calendar" : visibleModule === "duplicates" ? "Duplication and sync errors" : visibleModule === "meetings" ? "Meetings" : visibleModule === "followups" ? "Follow-ups" : visibleModule === "canva" ? "Canva" : visibleModule === "osint" ? "OSINT updates" : visibleModule === "health" ? "Health" : visibleModule === "ideas" ? "Ideas" : visibleModule === "hermes" ? "Hermes" : "Settings"}</span><small>{offline ? "Offline copy" : user?.display_name || "Private workspace"}</small></div>
         {visibleModule === "contacts" && <div className="header-search"><Search /><Input value={query} onChange={(event) => { setQuery(event.target.value); setVisibleCount(80); }} placeholder="Search people, companies, tags…" aria-label="Search contacts" />{query && <button onClick={() => { setQuery(""); setVisibleCount(80); }} aria-label="Clear search"><X /></button>}</div>}
         <OfflineStatus /><Button className="header-signout" size="sm" variant="outline" onClick={() => void signOut()}>Sign out</Button><div className="header-avatar">{user?.display_name?.slice(0, 2).toUpperCase() || "VK"}</div>
       </header>
@@ -971,7 +982,7 @@ export default function Home() {
             {(contact.labels ?? []).length > 0 && <div className="contact-card-tags">{(contact.labels ?? []).slice(0, 4).map((label) => <button className="small-tag" key={label} onClick={() => toggleTag(label)}>{label}</button>)}{(contact.labels ?? []).length > 4 && <span className="small-tag">+{(contact.labels ?? []).length - 4}</span>}</div>}
           </article>; })}</div>{visibleCount < filteredContacts.length && <div className="mt-7 flex justify-center"><Button variant="outline" className="h-11 rounded-xl bg-white px-6" onClick={() => setVisibleCount((count) => count + 80)}>Show more</Button></div>}</>}
         </section>
-      </div> : visibleModule === "graph" ? <ContactGraph contacts={contacts} onSelectContact={openContactById} /> : visibleModule === "calendar" ? <CalendarModule contacts={contacts} data={calendarData} month={calendarMonth} onMonthChange={setCalendarMonth} onOpenContact={openContactById} onOpenSettings={() => setActiveModule(can("settings.manage") ? "settings" : "account")} /> : visibleModule === "duplicates" ? <DuplicatesModule contacts={contacts} onOpenContact={openContactById} onMerge={mergeDuplicatePair} onDelete={deleteDuplicateContacts} /> : visibleModule === "meetings" ? <MeetingsModule contacts={contacts} prefillContactId={meetingPrefill} onPrefillConsumed={() => setMeetingPrefill("")} /> : visibleModule === "followups" ? <FollowupsModule contacts={contacts} onOpenContact={openContactById} onAddMeetingNotes={openMeetingNotes} /> : visibleModule === "canva" ? <CanvaModule contacts={contacts} /> : visibleModule === "health" ? <HealthModule contacts={contacts} /> : visibleModule === "hermes" ? <HermesChatModule /> : visibleModule === "osint" ? <OsintModule contacts={contacts} onContactUpdated={(contact) => setContacts(current => current.map(item => item.id === contact.id ? contact as Contact : item))} /> : <SettingsArea section={visibleModule as SettingsSection} onSelect={setActiveModule} />}
+      </div> : visibleModule === "graph" ? <ContactGraph contacts={contacts} onSelectContact={openContactById} /> : visibleModule === "calendar" ? <CalendarModule contacts={contacts} data={calendarData} month={calendarMonth} onMonthChange={setCalendarMonth} onOpenContact={openContactById} onOpenSettings={() => setActiveModule(can("settings.manage") ? "settings" : "account")} /> : visibleModule === "duplicates" ? <DuplicatesModule contacts={contacts} onOpenContact={openContactById} onMerge={mergeDuplicatePair} onDelete={deleteDuplicateContacts} /> : visibleModule === "meetings" ? <MeetingsModule contacts={contacts} prefillContactId={meetingPrefill} onPrefillConsumed={() => setMeetingPrefill("")} /> : visibleModule === "followups" ? <FollowupsModule contacts={contacts} onOpenContact={openContactById} onAddMeetingNotes={openMeetingNotes} /> : visibleModule === "canva" ? <CanvaModule contacts={contacts} /> : visibleModule === "health" ? <HealthModule contacts={contacts} /> : visibleModule === "ideas" ? <IdeasModule contacts={contacts} /> : visibleModule === "hermes" ? <HermesChatModule /> : visibleModule === "osint" ? <OsintModule contacts={contacts} onContactUpdated={(contact) => setContacts(current => current.map(item => item.id === contact.id ? contact as Contact : item))} /> : <SettingsArea section={visibleModule as SettingsSection} onSelect={setActiveModule} />}
     </div>
 
     {!designPreview.enabled && <Sheet open={navigationOpen} onOpenChange={setNavigationOpen}><SheetContent side="left" className="mobile-navigation-sheet w-[82vw] bg-[#172f3d] p-5 text-white sm:max-w-xs"><SheetHeader className="mb-7 px-0"><SheetTitle className="text-white">ContactGraph</SheetTitle><SheetDescription className="text-[#a9bbc4]">Choose a workspace module.</SheetDescription></SheetHeader><Navigation activeModule={visibleModule} contactCount={contacts.length} calendarCount={calendarCount} calendarError={Boolean(calendarData.error)} followupCount={followupCount} mobile onSelect={selectModule} /><Button className="mobile-signout" variant="outline" onClick={() => void signOut()}>Sign out</Button></SheetContent></Sheet>}
@@ -988,7 +999,10 @@ export default function Home() {
         <AlertDialogFooter><AlertDialogCancel disabled={bulkSaving}>Cancel</AlertDialogCancel><AlertDialogAction variant={bulkAction === "delete" ? "destructive" : "default"} disabled={bulkSaving || (bulkAction !== "delete" && !bulkTag.trim())} onClick={(event) => { event.preventDefault(); void applyBulkAction(); }}>{bulkSaving ? "Applying…" : bulkAction === "delete" ? "Delete contacts" : bulkAction === "add-tag" ? "Add tag" : "Remove tag"}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-    <ContactEditor key={`${editorContact?.id ?? "no-contact"}:${editorOpen}`} contact={editorContact} contacts={contacts} tagSuggestions={tagCounts.map(([tag]) => tag)} organizationSuggestions={organizationSuggestions} open={editorOpen} onOpenChange={setEditorOpen} onSave={saveContact} onDelete={deleteContact} onMerge={openContactMergePicker} onOpenContact={openContactById} isNew={editorIsNew} />
+    <ContactEditor key={`${editorContact?.id ?? "no-contact"}:${editorOpen}`} contact={editorContact} contacts={contacts} tagSuggestions={tagCounts.map(([tag]) => tag)} organizationSuggestions={organizationSuggestions} open={editorOpen} onOpenChange={setEditorOpen} onSave={saveContact} onDelete={deleteContact} onMerge={openContactMergePicker} onOpenContact={openContactById} onOpenIdea={(target) => { setEditorOpen(false); setIdeaTarget(target); }} isNew={editorIsNew} />
+    {ideaTarget && <IdeaEditor key={JSON.stringify(ideaTarget)} target={ideaTarget} open contacts={contacts} onOpenChange={(value) => { if (!value) setIdeaTarget(null); }} onNavigate={setIdeaTarget}
+      backLabel={ideaTarget.returnTo ? contacts.find((item) => item.id === ideaTarget.returnTo)?.name : undefined}
+      onBack={ideaTarget.returnTo ? () => { const returnTo = ideaTarget.returnTo!; setIdeaTarget(null); openContactById(returnTo); } : undefined} />}
     <TagMergeDialog tags={selectedTags} open={tagMergeOpen} onOpenChange={setTagMergeOpen} onMerge={mergeTags} />
     <Dialog open={mergePickerOpen} onOpenChange={(open) => { setMergePickerOpen(open); if (!open) setMergePickerContact(null); }}>
       <DialogContent className="flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden p-0 sm:max-w-xl">
