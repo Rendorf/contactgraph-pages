@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Calendar } from '@/components/ui/calendar';
 import { useAuth } from './auth-context';
-import { MessageGenerator, MessageHistory } from './holiday-module';
+import { MessageGenerator, MessageHistory } from './message-generator';
 import { BirthdayMessageComposer } from './birthday-module';
 import { ContactMessageHistory } from './contact-message-history';
 import { addDays, addMonths, upcomingEvents, needsAttention, type CalendarContact, type CalendarEvent } from './calendar-model';

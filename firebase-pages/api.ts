@@ -953,7 +953,7 @@ async function route(url: URL, options?: RequestInit): Promise<Response> {
     const message = /^\/api\/holiday-messages\/([^/]+)$/.exec(path);
     if (message) {
       if (method === "DELETE") { await remove("holiday_messages", message[1]); return response({ deleted: true }); }
-      if (method === "PUT") { const prior = await readOne("holiday_messages", message[1]); if (!prior) throw new Error("Message no longer exists."); const body = parse(options); const updated = await put("holiday_messages", { ...prior, ...body, id: prior.id, ...(body.status ? { sent_at: body.status === "sent" ? new Date().toISOString() : null } : {}) }, false); return response(updated); }
+      if (method === "PUT") { const prior = await readOne("holiday_messages", message[1]); if (!prior) throw new Error("Message no longer exists."); const body = parse(options); const keys = Object.keys(body ?? {}); if (!keys.length || keys.some((key) => !["content", "status"].includes(key)) || ("content" in body && (typeof body.content !== "string" || !body.content.trim() || body.content.length > 10000)) || ("status" in body && !["generated", "sent"].includes(body.status))) throw new Error("Invalid draft."); const updated = await put("holiday_messages", { ...prior, ...body, id: prior.id, ...(body.status ? { sent_at: body.status === "sent" ? new Date().toISOString() : null } : {}) }, false); return response(updated); }
     }
     if (path === "/api/ai-availability" && method === "GET") {
       try { return response(await hermesRequest("availability")); }

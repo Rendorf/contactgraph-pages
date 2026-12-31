@@ -1910,3 +1910,47 @@ html[data-theme="dark"] .hl-score-grid button[aria-checked="true"],html[data-the
 .idea-footer { border-top:1px solid var(--border); background:var(--background); }
 .idea-delete { color:var(--destructive); }
 .contact-ideas { display:grid; gap:.6rem; }
+
+/* B-134 Congratulate selected contacts: occasion step and message cards window. Theme variables keep every appearance readable. */
+.occasion-picker { display:grid; gap:.6rem; margin-top:1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--surface-subtle); padding:.75rem; color:var(--foreground); }
+.occasion-picker > header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.4rem; }
+.occasion-picker > header strong { font-size:.78rem; }
+.occasion-picker > header small { color:var(--text-subtle); font-size:.64rem; }
+.occasion-options { display:grid; grid-template-columns:repeat(auto-fill,minmax(14rem,1fr)); gap:.45rem; }
+.occasion-option { display:grid; grid-template-columns:2.6rem minmax(0,1fr) auto; align-items:center; gap:.65rem; min-height:2.75rem; border:1px solid var(--border); border-radius:.7rem; background:var(--card); padding:.5rem .65rem; color:var(--card-foreground); text-align:left; }
+.occasion-option:hover { border-color:var(--brand); }
+.occasion-option:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.occasion-option[aria-pressed="true"] { border-color:var(--brand); background:var(--brand-soft); box-shadow:inset 0 0 0 1px var(--brand); }
+.occasion-option time { display:grid; place-items:center; width:2.5rem; height:2.5rem; border-radius:.6rem; background:var(--brand-soft); color:var(--brand-strong); font-size:.72rem; font-weight:800; line-height:1; }
+.occasion-option time b { font-size:.54rem; letter-spacing:.04em; text-transform:uppercase; }
+.occasion-option strong,.occasion-option small { display:block; overflow-wrap:anywhere; }
+.occasion-option strong { font-size:.74rem; }
+.occasion-option small { margin-top:.12rem; color:var(--text-subtle); font-size:.62rem; }
+.occasion-option > svg { width:1rem; color:var(--brand); }
+.occasion-browse { display:grid; gap:.5rem; }
+.occasion-scroll { max-height:16rem; overflow-y:auto; overscroll-behavior:contain; padding:.1rem; }
+.occasion-none { color:var(--text-subtle); font-size:.68rem; }
+.generated-message-summary-actions { display:flex; flex-wrap:wrap; gap:.4rem; }
+.personal-message-dialog .generated-message-summary { border-color:var(--border); background:var(--brand-soft); }
+.personal-message-dialog .generated-message-summary strong { color:var(--foreground); }
+.personal-message-dialog .generated-message-summary small { color:var(--text-subtle); }
+.personal-message-dialog .personal-message-results article { border-color:var(--border); background:var(--card); }
+.personal-message-dialog .personal-message-results article.sent { border-color:var(--status-success); }
+.personal-message-dialog .personal-message-results article > header,.personal-message-dialog .message-contact-details,.personal-message-dialog .message-edit-label > span { border-color:var(--border); }
+.personal-message-dialog .personal-message-results article > header strong { color:var(--card-foreground); }
+.personal-message-dialog .personal-message-results article > header small,.personal-message-dialog .message-contact-details { color:var(--text-subtle); }
+.personal-message-dialog .message-edit-label > span { background:var(--surface-subtle); color:var(--text-subtle); }
+.personal-message-dialog .personal-message-results textarea { background:var(--card); color:var(--card-foreground); }
+.personal-message-dialog .message-contact-details > button { margin-left:auto; }
+.message-regenerate-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.5rem; border-top:1px solid var(--border); padding:.55rem .75rem; }
+.message-regenerate-row label { display:flex; align-items:center; gap:.4rem; color:var(--text-subtle); font-size:.62rem; font-weight:700; }
+@media (max-width:640px) {
+  .occasion-options { grid-template-columns:1fr; }
+  .personal-message-dialog .personal-message-results article > header { flex-direction:column; align-items:stretch; }
+  .personal-message-dialog .message-card-actions { justify-content:flex-start; }
+  .personal-message-dialog .message-card-actions button,.message-regenerate-row button,.generated-message-summary-actions button,.message-regenerate-row select { min-height:2.75rem; }
+  .message-regenerate-row { justify-content:stretch; }
+  .message-regenerate-row > * { flex:1 1 auto; }
+  .generated-message-summary-actions { width:100%; }
+  .generated-message-summary-actions button { flex:1 1 auto; }
+}

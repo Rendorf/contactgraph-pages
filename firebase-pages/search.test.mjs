@@ -73,7 +73,7 @@ test("3,000 synthetic contacts filter in under 50 ms", () => {
   assert.ok(performance.now() - again < 50);
 });
 test("every people picker uses the shared matcher and long names wrap on a phone", () => {
-  for (const file of ["page", "osint-module", "people-graph", "meetings-module", "duplicates-module", "meeting-lists", "all-connections-graph", "canva-module", "followups-module", "holiday-module"]) {
+  for (const file of ["page", "osint-module", "people-graph", "meetings-module", "duplicates-module", "meeting-lists", "all-connections-graph", "canva-module", "followups-module", "message-generator"]) {
     assert.ok(readFileSync(new URL(`../app/${file}.tsx`, import.meta.url), "utf8").includes("searchMatches("), file);
   }
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");

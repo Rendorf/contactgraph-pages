@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './auth-context';
 import { calendarWindowEvents, todayInBaku, type CalendarContact, type FollowupData, type OccurrenceState } from './calendar-model';
-import type { Holiday } from './holiday-module';
+import type { Holiday } from './message-generator';
 import type { Meeting } from './meetings-module';
 const collections = ['holidays', 'calendar_occurrence_states', 'followup_actions', 'followup_settings', 'contacts', 'meetings'];
 export function useCalendarData(contacts: CalendarContact[], month?: string) {

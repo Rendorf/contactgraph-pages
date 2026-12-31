@@ -132,7 +132,7 @@ test("idea text stays out of contact search, AI paths and hard-coded colours; th
   assert.match(page, /ideas: "ideas\.view"/);
   assert.match(read("app/more-module.tsx"), /"ideas"/);
   assert.match(read("app/module-registry.ts"), /id: "ideas"[^\n]*permission: "ideas\.view"/);
-  for (const file of ["scripts/firebase-bridge.mjs", "app/birthday-module.tsx", "app/holiday-module.tsx", "scripts/contact-timeline.mjs"]) assert.doesNotMatch(read(file), /ideas?[-_]|\/api\/ideas/i, file);
+  for (const file of ["scripts/firebase-bridge.mjs", "app/birthday-module.tsx", "app/holiday-module.tsx", "app/message-generator.tsx", "scripts/contact-timeline.mjs"]) assert.doesNotMatch(read(file), /ideas?[-_]|\/api\/ideas/i, file);
   assert.match(read("app/hermes-chat-module.tsx"), /import \{ Markdown \} from "\.\/markdown"/);
   const css = read("app/globals.css");
   const block = css.slice(css.indexOf("/* Ideas (B-115)"));

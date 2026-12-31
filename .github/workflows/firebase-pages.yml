@@ -35,6 +35,7 @@ jobs:
       - run: npm run test:meeting-lists
       - run: npm run test:health
       - run: npm run test:data-use-notice
+      - run: npm run test:congratulate
       - run: npm run test:sync-card
       - run: npm run test:contact-timeline
       - run: npm run test:followup-actions

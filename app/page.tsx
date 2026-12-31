@@ -4,11 +4,12 @@ import { normalizeSearch, searchMatches, searchRank } from "./search";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell, CalendarDays, Check, CheckSquare2, ChevronDown, ContactRound, Copy, Edit3, GitMerge, LayoutDashboard, Mail, MapPin, Menu, Network,
-  Phone, Plus, Search, Settings2, Tag, Trash2, UserRound, X, Radar, HeartPulse, MessageCircle, Lightbulb,
+  Phone, Plus, Search, Settings2, Tag, Trash2, UserRound, X, Radar, HeartPulse, MessageCircle, Lightbulb, PartyPopper,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ContactGraph } from "./contact-graph";
 import { CalendarModule } from "./calendar-module";
+import { CongratulateDialog, MAX_RECIPIENTS } from "./message-generator";
 import { contactJson, hasUnsavedEdits } from "./contact-edits";
 import { useCalendarData } from "./calendar-data";
 import { attentionCount, todayInBaku } from "./calendar-model";
@@ -630,6 +631,7 @@ export default function Home() {
   const [bulkTag, setBulkTag] = useState("");
   const [bulkSaving, setBulkSaving] = useState(false);
   const [contactMergeOpen, setContactMergeOpen] = useState(false);
+  const [congratulateOpen, setCongratulateOpen] = useState(false);
   useEffect(() => {
     const refreshAfterSync = () => {
       void fetch("/api/contacts/overrides", { cache: "no-store" })
@@ -953,7 +955,7 @@ export default function Home() {
       {visibleModule === "today" ? <TodayModule contacts={contacts} data={calendarData} onOpenContact={openContactById} onSelect={selectModule} onAddMeetingNotes={openMeetingNotes} /> : visibleModule === "more" ? <MoreModule onSelect={selectModule} /> : visibleModule === "contacts" ? <div className="contacts-module">
         <aside className="tag-sidebar overflow-y-auto"><div className="flex min-h-0 flex-1 flex-col"><ContactAttributeFilters {...attributeFilterProps} /><TagFilter {...tagFilterProps} /></div></aside>
         <section className="contacts-content">
-          <div className="module-heading"><div><p className="eyebrow">Directory</p><h1 className="module-title">{filteredContacts.length.toLocaleString()} contacts</h1><p className="module-subtitle">Manage people, details, tags and notes.</p></div><div className="flex max-w-xl flex-wrap justify-end gap-2">{selectedPositions.length > 0 && <button className="tag-pill max-w-full bg-white" onClick={() => updatePositions([])}><span className="truncate">Position: {selectedPositions.length === 1 ? selectedPositions[0] : `${selectedPositions.length} selected`}</span><X className="size-3.5 shrink-0" /></button>}{selectedOrganizations.length > 0 && <button className="tag-pill max-w-full bg-white" onClick={() => updateOrganizations([])}><span className="truncate">Organization: {selectedOrganizations.length === 1 ? selectedOrganizations[0] : `${selectedOrganizations.length} selected`}</span><X className="size-3.5 shrink-0" /></button>}{selectedTags.map((tag) => <button className="tag-pill bg-white" key={tag} onClick={() => toggleTag(tag)}>{tag}<X className="size-3.5" /></button>)}{can("contacts.create") && <Button className="bg-[#172f3d] text-white hover:bg-[#24495c]" onClick={addContact}><Plus />Add contact</Button>}{(can("tags.edit") || can("contacts.delete") || (can("contacts.merge") && can("followups.view") && can("followups.manage"))) && <Button variant={selectionMode ? "secondary" : "outline"} className="bg-white" onClick={() => selectionMode ? closeSelection() : setSelectionMode(true)}><CheckSquare2 />{selectionMode ? "Cancel selection" : "Select contacts"}</Button>}</div></div>
+          <div className="module-heading"><div><p className="eyebrow">Directory</p><h1 className="module-title">{filteredContacts.length.toLocaleString()} contacts</h1><p className="module-subtitle">Manage people, details, tags and notes.</p></div><div className="flex max-w-xl flex-wrap justify-end gap-2">{selectedPositions.length > 0 && <button className="tag-pill max-w-full bg-white" onClick={() => updatePositions([])}><span className="truncate">Position: {selectedPositions.length === 1 ? selectedPositions[0] : `${selectedPositions.length} selected`}</span><X className="size-3.5 shrink-0" /></button>}{selectedOrganizations.length > 0 && <button className="tag-pill max-w-full bg-white" onClick={() => updateOrganizations([])}><span className="truncate">Organization: {selectedOrganizations.length === 1 ? selectedOrganizations[0] : `${selectedOrganizations.length} selected`}</span><X className="size-3.5 shrink-0" /></button>}{selectedTags.map((tag) => <button className="tag-pill bg-white" key={tag} onClick={() => toggleTag(tag)}>{tag}<X className="size-3.5" /></button>)}{can("contacts.create") && <Button className="bg-[#172f3d] text-white hover:bg-[#24495c]" onClick={addContact}><Plus />Add contact</Button>}{(can("tags.edit") || can("contacts.delete") || can("drafts.manage") || (can("contacts.merge") && can("followups.view") && can("followups.manage"))) && <Button variant={selectionMode ? "secondary" : "outline"} className="bg-white" onClick={() => selectionMode ? closeSelection() : setSelectionMode(true)}><CheckSquare2 />{selectionMode ? "Cancel selection" : "Select contacts"}</Button>}</div></div>
           {!loading && <nav className="contact-alphabet" aria-label="Filter contacts by first letter">
             <button className={selectedLetter === "" ? "active" : ""} type="button" aria-pressed={selectedLetter === ""} onClick={() => { setSelectedLetter(""); setVisibleCount(80); }}>All</button>
             {availableLetters.map((letter) => <button className={selectedLetter === letter ? "active" : ""} type="button" key={letter} aria-pressed={selectedLetter === letter} aria-label={letter === "#" ? "Names not starting with a letter" : `Names starting with ${letter}`} onClick={() => { setSelectedLetter(letter); setVisibleCount(80); }}>{letter}</button>)}
@@ -965,6 +967,7 @@ export default function Home() {
               {can("tags.edit") && <Button variant="outline" size="sm" disabled={selectedIds.size === 0} onClick={() => openBulkAction("add-tag")}><Plus />Add tag</Button>}
               {can("tags.edit") && <Button variant="outline" size="sm" disabled={selectedIds.size === 0} onClick={() => openBulkAction("remove-tag")}><Tag />Remove tag</Button>}
               {!offline && can("contacts.merge") && can("followups.view") && can("followups.manage") && <Button variant="outline" size="sm" disabled={selectedIds.size < 2 || selectedIds.size > 50} onClick={() => setContactMergeOpen(true)}><GitMerge />Merge</Button>}
+              {!offline && can("drafts.manage") && <Button variant="outline" size="sm" disabled={selectedIds.size === 0 || selectedIds.size > MAX_RECIPIENTS} onClick={() => setCongratulateOpen(true)}><PartyPopper />{selectedIds.size > MAX_RECIPIENTS ? `Select up to ${MAX_RECIPIENTS}` : "Congratulate"}</Button>}
               {!offline && can("contacts.delete") && <Button variant="destructive" size="sm" disabled={selectedIds.size === 0} onClick={() => openBulkAction("delete")}><Trash2 />Delete</Button>}
             </div>
           </div>}
@@ -1012,6 +1015,7 @@ export default function Home() {
         <DialogFooter className="shrink-0 border-t px-5 py-4"><Button variant="outline" onClick={() => setMergePickerOpen(false)}>Cancel</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+    {congratulateOpen && <CongratulateDialog contacts={contacts} contactIds={[...selectedIds]} open onOpenChange={setCongratulateOpen} onOpenSettings={() => { setCongratulateOpen(false); setActiveModule(can("settings.manage") ? "settings" : "account"); }} />}
     <ContactMergeDialog key={mergeDialogContacts.map((contact) => contact.id).join("|")} selectedContacts={mergeDialogContacts} open={contactMergeOpen} onOpenChange={setMergeDialogVisibility} onMerge={mergeContacts} />
   </main>;
 }
