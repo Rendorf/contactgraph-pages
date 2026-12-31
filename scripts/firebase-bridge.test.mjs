@@ -62,6 +62,22 @@ test("bridge denies inactive members and missing role permissions", async () => 
   });
 });
 
+test("bridge serves only the primary workspace, even to another workspace's owner (B-135)", async () => {
+  const asMember = (fields) => async (collection, id) => collection === "members" ? { ...records[`members/${id}`], ...fields } : read(collection, id);
+  for (const workspace_id of ["ws-other", "", null, "Primary"]) {
+    await withServer({ read: asMember({ workspace_id }) }, async (call) => {
+      assert.equal((await call("/v1/firebase/settings")).status, 403, `workspace_id ${JSON.stringify(workspace_id)}`);
+      assert.equal((await call("/v1/firebase/birthday", { method: "POST", body: JSON.stringify({ contact_id: "person-1", language: "English" }) })).status, 403);
+      assert.equal((await call("/v1/firebase/osint/settings")).status, 403);
+    });
+  }
+  for (const fields of [{}, { workspace_id: "primary" }]) {
+    await withServer({ read: asMember(fields) }, async (call) => {
+      assert.equal((await call("/v1/firebase/settings")).status, 200);
+    });
+  }
+});
+
 test("OSINT routes require the right role permissions and fail closed", async () => {
   const osintRoute = async (_request, response, url, _body, readContact) => {
     assert.equal(url.pathname, "/api/osint/availability");

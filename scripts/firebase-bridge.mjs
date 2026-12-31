@@ -217,6 +217,10 @@ export async function authenticateFirebaseMember(authorization, { verifyToken, r
   const email = identity.email.toLowerCase();
   const member = await read("members", documentId(email), bearer[1]);
   if (!member || member.active !== true || (member.email && member.email.toLowerCase() !== email) || typeof member.role_id !== "string") throw new HttpError(403, "Access denied.");
+  // Workspaces (B-135, D-050): the bridge serves only the owner's primary workspace (root
+  // collections, the owner's OpenAI key, OSINT, Hermes chat). A member of any other workspace,
+  // including that workspace's owner, is refused; a missing field means primary.
+  if (Object.hasOwn(member, "workspace_id") && member.workspace_id !== "primary") throw new HttpError(403, "Access denied.");
   let permissions = ["*"];
   if (member.role_id !== "owner") {
     const role = await read("roles", documentId(member.role_id), bearer[1]);
